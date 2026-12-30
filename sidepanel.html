@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Discord DM Deleter</title>
+  <link rel="stylesheet" href="sidepanel.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1>DM Deleter</h1>
+      <p class="subtitle">Local UI cleaner · No token read</p>
+    </div>
+    <button id="checkBtn" class="btn btn-ghost btn-sm" title="Refresh active Discord tab">Check Page</button>
+  </header>
+
+  <section class="card status-card" id="statusCard">
+    <div class="status-row">
+      <span class="dot" id="statusDot"></span>
+      <span class="status-label" id="statusLabel">Checking active tab…</span>
+      <span class="badge" id="routeBadge">—</span>
+    </div>
+    <div class="meta-grid">
+      <div>
+        <span class="meta-k">Chat</span>
+        <span class="meta-v" id="channelName">—</span>
+      </div>
+      <div>
+        <span class="meta-k">Detected you</span>
+        <span class="meta-v" id="detectedUser">—</span>
+      </div>
+      <div>
+        <span class="meta-k">Visible msgs</span>
+        <span class="meta-v" id="visibleCount">—</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="field">
+      <label for="myDisplayName">Your display name / username <span class="opt">(optional for 1-on-1 DM)</span></label>
+      <input id="myDisplayName" type="text" placeholder="Auto-detected from bottom-left panel" autocomplete="off" />
+    </div>
+
+    <div class="field">
+      <label for="keyword">Only delete messages containing <span class="opt">(optional)</span></label>
+      <input id="keyword" type="text" placeholder="Leave blank for all your messages" autocomplete="off" />
+    </div>
+
+    <div class="row-2">
+      <div class="field">
+        <label for="delayMs">Delay (ms)</label>
+        <input id="delayMs" type="number" min="600" max="15000" step="100" value="1500" />
+      </div>
+      <div class="field">
+        <label for="maxDeletes">Max delete <span class="opt">(0 = all)</span></label>
+        <input id="maxDeletes" type="number" min="0" max="100000" step="1" value="0" />
+      </div>
+    </div>
+
+    <label class="toggle">
+      <input id="dryRun" type="checkbox" checked />
+      <span><strong>Dry run</strong> — highlight &amp; count without deleting</span>
+    </label>
+
+    <label class="toggle">
+      <input id="allowNonDm" type="checkbox" />
+      <span>Allow group DMs / server channels (requires name match)</span>
+    </label>
+  </section>
+
+  <section class="card confirm-bar hidden" id="confirmBar">
+    <p id="confirmText">Delete your messages in this chat? This cannot be undone.</p>
+    <div class="actions">
+      <button id="confirmYes" class="btn btn-danger">Confirm Delete</button>
+      <button id="confirmNo" class="btn btn-ghost">Cancel</button>
+    </div>
+  </section>
+
+  <section class="actions main-actions">
+    <button id="startBtn" class="btn btn-primary">Start Dry Run</button>
+    <button id="pauseBtn" class="btn btn-ghost" disabled>Pause</button>
+    <button id="stopBtn" class="btn btn-danger-outline" disabled>Stop</button>
+  </section>
+
+  <section class="stats-grid">
+    <div class="stat">
+      <span class="stat-v" id="statDeleted">0</span>
+      <span class="stat-k" id="statDeletedLabel">Would Delete</span>
+    </div>
+    <div class="stat">
+      <span class="stat-v" id="statSkipped">0</span>
+      <span class="stat-k">Skipped</span>
+    </div>
+    <div class="stat">
+      <span class="stat-v" id="statFailed">0</span>
+      <span class="stat-k">Failed</span>
+    </div>
+    <div class="stat">
+      <span class="stat-v" id="statScanned">0</span>
+      <span class="stat-k">Scanned</span>
+    </div>
+  </section>
+
+  <section class="card log-card">
+    <div class="log-header">
+      <span>Activity log</span>
+      <button id="clearLogBtn" class="btn-link">Clear</button>
+    </div>
+    <div class="log-box" id="logBox">
+      <div class="log-empty">Open a DM on discord.com and click Check Page.</div>
+    </div>
+  </section>
+
+  <footer class="footer">
+    Keep the Discord tab visible while running. Automated deletion technically violates Discord ToS — use moderate delays (1500ms+).
+  </footer>
+
+  <script src="sidepanel.js"></script>
+</body>
+</html>

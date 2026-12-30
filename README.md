@@ -8,10 +8,12 @@ A self-contained Manifest V3 Chrome extension that deletes **your own messages**
 
 ## Install in Chrome
 
-1. Clone or download this repository (`git clone https://github.com/workforlayeeque/Discord-DM-Deletor.git`).
-2. Open `chrome://extensions` in Chrome.
-3. Turn on **Developer mode** (top-right toggle).
-4. Click **Load unpacked** and select the cloned/extracted `Discord-DM-Deletor` folder.
+1. Download **`Discord-DM-Deletor-v1.1.0.zip`** from the [Releases page](https://github.com/workforlayeeque/Discord-DM-Deletor/releases/latest) (recommended — `manifest.json` is at the ZIP root, so extracting it once gives you the ready-to-load folder with no double nesting).
+   - *Alternative:* `git clone https://github.com/workforlayeeque/Discord-DM-Deletor.git`.
+   - *(Note: GitHub's **Code → Download ZIP** adds an extra `Discord-DM-Deletor-main/` folder inside, which causes "Manifest file is missing" if you select the outer folder.)*
+2. Right-click the ZIP → **Extract All…**
+3. Open `chrome://extensions` in Chrome and turn on **Developer mode** (top-right toggle).
+4. Click **Load unpacked** and select the extracted folder directly.
 
 ## How to Use
 

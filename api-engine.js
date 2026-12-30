@@ -200,23 +200,46 @@
       hasDownloadReady: Boolean(lastExport),
     });
 
+    let wakeSleep = null;
+
+    function cancelActiveSleep() {
+      if (wakeSleep) {
+        const fn = wakeSleep;
+        wakeSleep = null;
+        fn();
+      }
+    }
+
+    // Single cancellable timer using real wall-clock elapsed time (instant wake on Pause/Stop).
     async function sleepInterruptible(ms) {
-      const step = 100;
-      let left = Math.max(0, ms);
-      while (left > 0) {
+      let remaining = Math.max(0, ms);
+      while (true) {
         if (job.stopRequested) return false;
         if (job.paused) {
-          await new Promise((r) => setTimeout(r, step));
+          await new Promise((resolve) => {
+            const timer = setTimeout(done, 1000);
+            function done() {
+              clearTimeout(timer);
+              if (wakeSleep === done) wakeSleep = null;
+              resolve();
+            }
+            wakeSleep = done;
+          });
           continue;
         }
-        const chunk = Math.min(step, left);
-        await new Promise((r) => setTimeout(r, chunk));
-        left -= chunk;
+        if (remaining <= 0) return !job.stopRequested;
+        const start = Date.now();
+        await new Promise((resolve) => {
+          const timer = setTimeout(done, remaining);
+          function done() {
+            clearTimeout(timer);
+            if (wakeSleep === done) wakeSleep = null;
+            resolve();
+          }
+          wakeSleep = done;
+        });
+        remaining -= Date.now() - start;
       }
-      while (job.paused && !job.stopRequested) {
-        await new Promise((r) => setTimeout(r, step));
-      }
-      return !job.stopRequested;
     }
 
     async function discordRequest(path, { method = "GET", allow202 = false, maxRetries = 6 } = {}) {
@@ -373,6 +396,7 @@
       if (job.running) {
         job.stopRequested = true;
         job.paused = false;
+        cancelActiveSleep();
       }
       sessionToken = "";
       currentUser = null;
@@ -896,6 +920,7 @@
     function togglePause() {
       if (!job.running) return { ok: false };
       job.paused = !job.paused;
+      cancelActiveSleep();
       addLog(job.paused ? "Paused." : "Resumed.", "warn");
       emitState(job.paused ? "Paused" : job.mode === "export" ? "Exporting..." : "Running...");
       return { ok: true, paused: job.paused };
@@ -905,6 +930,7 @@
       if (job.running) {
         job.stopRequested = true;
         job.paused = false;
+        cancelActiveSleep();
       }
       return { ok: true };
     }

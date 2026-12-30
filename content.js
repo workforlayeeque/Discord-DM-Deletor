@@ -73,23 +73,48 @@
     });
   }
 
+  let wakeSleep = null;
+
+  function cancelActiveSleep() {
+    if (wakeSleep) {
+      const fn = wakeSleep;
+      wakeSleep = null;
+      fn();
+    }
+  }
+
+  // Single cancellable timer using real wall-clock elapsed time so Chrome's
+  // background-tab throttling (1s+ timer clamp) never multiplies a short delay
+  // into 8-15 consecutive throttled ticks, while Stop/Pause still wake instantly.
   async function sleepInterruptible(ms) {
-    const step = 100;
     let remaining = Math.max(0, ms);
-    while (remaining > 0) {
+    while (true) {
       if (STATE.stopRequested) return false;
       if (STATE.paused) {
-        await new Promise((r) => setTimeout(r, step));
+        await new Promise((resolve) => {
+          const timer = setTimeout(done, 1000);
+          function done() {
+            clearTimeout(timer);
+            if (wakeSleep === done) wakeSleep = null;
+            resolve();
+          }
+          wakeSleep = done;
+        });
         continue;
       }
-      const chunk = Math.min(step, remaining);
-      await new Promise((r) => setTimeout(r, chunk));
-      remaining -= chunk;
+      if (remaining <= 0) return !STATE.stopRequested;
+      const start = Date.now();
+      await new Promise((resolve) => {
+        const timer = setTimeout(done, remaining);
+        function done() {
+          clearTimeout(timer);
+          if (wakeSleep === done) wakeSleep = null;
+          resolve();
+        }
+        wakeSleep = done;
+      });
+      remaining -= Date.now() - start;
     }
-    while (STATE.paused && !STATE.stopRequested) {
-      await new Promise((r) => setTimeout(r, step));
-    }
-    return !STATE.stopRequested;
   }
 
   function findOpenMenu() {
@@ -762,15 +787,16 @@
   // Use setTimeout instead of requestAnimationFrame so timeouts still fire if
   // the tab is briefly occluded or unfocused.
   function waitForElement(finder, timeoutMs = 1000, pollMs = 30) {
-    const effectiveTimeout = document.hidden ? Math.max(timeoutMs, 2500) : timeoutMs;
+    const effectiveTimeout = document.hidden ? Math.max(timeoutMs, 6000) : timeoutMs;
+    const effectivePoll = document.hidden ? Math.max(pollMs, 150) : pollMs;
     return new Promise((resolve) => {
-      const start = performance.now();
+      const start = Date.now();
       const check = () => {
         if (STATE.stopRequested) return resolve(null);
         const found = finder();
         if (found) return resolve(found);
-        if (performance.now() - start >= effectiveTimeout) return resolve(null);
-        setTimeout(check, pollMs);
+        if (Date.now() - start >= effectiveTimeout) return resolve(null);
+        setTimeout(check, effectivePoll);
       };
       check();
     });
@@ -1110,7 +1136,12 @@
               seenIds.add(item.id);
               STATE.stats.failed += 1;
               consecutiveFailures += 1;
-              addLog("Could not open message menu (skipping).", "warn");
+              addLog(
+                document.hidden
+                  ? "Could not open message menu while tabbed out (Chrome throttles hidden tabs). Use Background API mode to run tabbed out."
+                  : "Could not open message menu (skipping).",
+                "warn"
+              );
               pushState();
               if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
                 addLog("Stopped after 5 consecutive menu failures (Discord layout may have changed).", "error");
@@ -1331,6 +1362,7 @@
         return false;
       }
       STATE.paused = !STATE.paused;
+      cancelActiveSleep();
       addLog(STATE.paused ? "Paused." : "Resumed.", "warn");
       const resumeText = STATE.mode === "export"
         ? "Exporting conversation..."
@@ -1346,6 +1378,7 @@
       if (STATE.running) {
         STATE.stopRequested = true;
         STATE.paused = false;
+        cancelActiveSleep();
         pressEscape();
       }
       sendResponse({ ok: true });

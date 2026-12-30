@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Discord DM Deletor",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Delete & back up your own Discord DMs — Background API mode (no tab needed) or No-Token UI mode.",
   "permissions": [
     "activeTab",

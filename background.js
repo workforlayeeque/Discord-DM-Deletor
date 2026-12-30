@@ -35,8 +35,8 @@ function updateBadge(snap) {
     chrome.action.setBadgeBackgroundColor({ color: snap.paused ? "#f0b232" : "#5865f2" }).catch(() => {});
     chrome.action.setBadgeText({ text }).catch(() => {});
   } else if (String(snap.lastStatus || "").startsWith("Done")) {
-    chrome.action.setBadgeBackgroundColor({ color: "#3ba55d" }).catch(() => {});
-    chrome.action.setBadgeText({ text: "✓" }).catch(() => {});
+    chrome.action.setBadgeBackgroundColor({ color: "#2b8a57" }).catch(() => {});
+    chrome.action.setBadgeText({ text: "OK" }).catch(() => {});
   } else if (/^Stopped \(/.test(String(snap.lastStatus || ""))) {
     chrome.action.setBadgeBackgroundColor({ color: "#da373c" }).catch(() => {});
     chrome.action.setBadgeText({ text: "!" }).catch(() => {});

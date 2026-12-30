@@ -225,6 +225,7 @@
     }
 
     let isLikelyGroupDm = false;
+    let partnerUsername = "";
     if (isDmRoute && headerScope) {
       const hasMembersToggle = Boolean(
         headerScope.querySelector(
@@ -234,6 +235,24 @@
       const hasGroupTitle = /,\s*\S+/.test(channelName) &&
         Boolean(headerScope.querySelector('[aria-label*="Members"]'));
       isLikelyGroupDm = hasMembersToggle || hasGroupTitle;
+
+      if (!isLikelyGroupDm) {
+        // Attempt to read partner @username from the open DM profile panel or header nickname tag.
+        const handleCandidates = document.querySelectorAll(
+          'aside [class*="userTagUsername"], [aria-label="User Profile"] [class*="username"], [class*="nicknameIcons"] ~ span, section[aria-label="Channel header"] [class*="akaBadge"] ~ span, section[aria-label="Channel header"] [class*="subtext"]'
+        );
+        for (const el of handleCandidates) {
+          const raw = cleanText(el.textContent).replace(/^@/, "");
+          if (raw && raw.length <= 32 && !/\s/.test(raw) && normalize(raw) !== normalize(channelName)) {
+            partnerUsername = raw;
+            break;
+          }
+        }
+        // Fallback: if the header itself displays a bare handle without spaces, use it when no display name differs.
+        if (!partnerUsername && /^@?[a-z0-9._]{2,32}$/i.test(channelName)) {
+          partnerUsername = channelName.replace(/^@/, "");
+        }
+      }
     }
 
     return {
@@ -243,11 +262,14 @@
       guildId,
       channelId,
       channelName: channelName || channelId,
+      partnerName: channelName || channelId,
+      partnerUsername,
     };
   }
 
-  function detectSelfNames() {
-    const names = new Set();
+  function detectSelfDetails() {
+    const names = [];
+    const seen = new Set();
     const excludeSel =
       '[class*="activity"], [class*="rtcConnection"], [class*="connection_"], [class*="listening"], [class*="voice"]';
 
@@ -255,12 +277,13 @@
       const cleaned = cleanText(raw).replace(/^@/, "");
       if (!cleaned || cleaned.length > 40) return;
       if (STATUS_WORD_RE.test(cleaned)) return;
-      // Ignore durations/timestamps like "01:23"
       if (/^\d{1,2}:\d{2}(:\d{2})?$/.test(cleaned)) return;
-      names.add(cleaned);
+      const key = normalize(cleaned);
+      if (seen.has(key)) return;
+      seen.add(key);
+      names.push(cleaned);
     };
 
-    // Prefer the exact user account panel container (avoids voice/Spotify/call banners).
     const accountContainers = [];
     const directPanel = document.querySelector(
       'section[aria-label="User status and settings"], section[aria-label*="User area"]'
@@ -274,7 +297,6 @@
     }
 
     for (const container of accountContainers) {
-      // Strictly grab the user's nameTag block first.
       const tag = container.querySelector('[class*="nameTag_"]');
       if (tag) {
         for (const el of tag.querySelectorAll("div, span")) {
@@ -283,9 +305,8 @@
           add(el.textContent);
         }
       }
-      if (names.size > 0) break;
+      if (names.length > 0) break;
 
-      // Secondary fallback limited to panelTitle/subtext inside the avatar wrapper's sibling block.
       const avatarTrigger = container.querySelector('[class*="avatarWrapper_"], [aria-label*="Set Status"]');
       const userBlock = avatarTrigger || container;
       for (const el of userBlock.querySelectorAll('[class*="panelTitle"], [class*="subtext_"]')) {
@@ -295,7 +316,17 @@
       }
     }
 
-    return Array.from(names).slice(0, 2);
+    const displayName = names[0] || "";
+    const username = names[1] || (names[0] && /^[a-z0-9._]{2,32}$/i.test(names[0]) ? names[0] : "");
+    return {
+      displayName,
+      username,
+      names: names.slice(0, 2),
+    };
+  }
+
+  function detectSelfNames() {
+    return detectSelfDetails().names;
   }
 
   function getMessageList() {
@@ -702,7 +733,7 @@
 
   function inspectPage() {
     const info = getChannelInfo();
-    const selfNames = detectSelfNames();
+    const selfInfo = detectSelfDetails();
     const list = getMessageList();
     const scroller = getChatScroller();
     const messages = list ? scanVisibleMessages() : [];
@@ -711,7 +742,9 @@
     return {
       ok: true,
       ...info,
-      detectedNames: selfNames,
+      detectedNames: selfInfo.names,
+      selfName: selfInfo.displayName,
+      selfUsername: selfInfo.username,
       hasMessageList: Boolean(list),
       hasScroller: Boolean(scroller),
       visibleMessageCount: messages.length,
@@ -907,16 +940,18 @@
       return { ok: false, status: "Message list not found", error: "Could not locate Discord's message list or scroller on this page." };
     }
 
-    const manualName = cleanText(options.myDisplayName).replace(/^@/, "");
+    const manualDisplay = cleanText(options.myDisplayName).replace(/^@/, "");
+    const manualUser = cleanText(options.myUsername).replace(/^@/, "");
+    const manualNames = [manualDisplay, manualUser].filter(Boolean);
     const autoNames = detectSelfNames();
     const isStrict = !info.isDmRoute || info.isLikelyGroupDm || Boolean(options.strictAuthorOnly);
-    const myNames = manualName ? [manualName] : autoNames;
+    const myNames = manualNames.length > 0 ? manualNames : autoNames;
 
-    if (isStrict && !manualName) {
+    if (isStrict && manualNames.length === 0) {
       return {
         ok: false,
         status: "Display name required",
-        error: "Group DM/server mode requires typing your exact display name so other people's messages are never deleted.",
+        error: "Group DM/server mode requires typing your display name or username so other people's messages are never deleted.",
       };
     }
 

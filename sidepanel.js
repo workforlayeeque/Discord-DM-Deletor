@@ -2,7 +2,21 @@ const $ = (id) => document.getElementById(id);
 
 const PREF_KEY = "dmDeleterPrefs";
 
-// ==================== SHARED HELPERS ====================
+// ==================== SHARED SVG STATUS ICONS ====================
+const STATUS_SVG = {
+  idle: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/></svg>',
+  run: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+  ok: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8.5 12.5l2.3 2.3 4.7-4.8"/></svg>',
+  warn: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>',
+  err: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M15 9l-6 6"/><path d="M9 9l6 6"/></svg>',
+};
+
+function setStatusIcon(el, state) {
+  const key = STATUS_SVG[state] ? state : "idle";
+  el.setAttribute("data-state", key);
+  el.innerHTML = STATUS_SVG[key];
+}
+
 function appendLogTo(box, entry, limit = 200) {
   const empty = box.querySelector(".log-empty");
   if (empty) empty.remove();
@@ -28,14 +42,10 @@ function resetLogBox(box, text) {
   box.appendChild(empty);
 }
 
-function setDotEl(dotEl, mode) {
-  dotEl.className = `dot ${mode}`;
-}
-
-function dotModeForStatus(statusText) {
+function stateForStatusText(statusText) {
   const s = String(statusText || "");
   if (s.startsWith("Done")) return "ok";
-  if (/^(Blocked|Stopped \(|Display name|Message list|Not in|Invalid|Token)/i.test(s)) return "err";
+  if (/^(Blocked|Stopped \(|Display name|Message list|Not in|Invalid|Token|Connection failed)/i.test(s)) return "err";
   return "warn";
 }
 
@@ -52,12 +62,17 @@ function clampMaxDeletes(raw) {
 }
 
 function fmtEta(seconds) {
-  if (!Number.isFinite(seconds) || seconds < 0) return "ETA —";
+  if (!Number.isFinite(seconds) || seconds < 0) return "Calculating";
   if (seconds < 60) return `ETA ${Math.ceil(seconds)}s`;
   const m = Math.floor(seconds / 60);
   const s = Math.round(seconds % 60);
   if (m < 60) return `ETA ${m}m ${s}s`;
   return `ETA ${Math.floor(m / 60)}h ${m % 60}m`;
+}
+
+function formatHandle(raw) {
+  const clean = String(raw || "").trim().replace(/^@/, "");
+  return clean ? `@${clean}` : "None";
 }
 
 function triggerFileDownload(filename, content, mime) {
@@ -70,6 +85,177 @@ function triggerFileDownload(filename, content, mime) {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+// ==================== ACCESSIBLE CUSTOM LISTBOX ====================
+function createListbox({ wrap, trigger, triggerText, menu, emptyText, onSelect }) {
+  let items = [];
+  let selectedValue = "";
+  let activeIndex = -1;
+  let open = false;
+  let typeBuffer = "";
+  let typeTimer = null;
+
+  const setOpen = (next) => {
+    if (trigger.disabled && next) return;
+    open = Boolean(next);
+    trigger.setAttribute("aria-expanded", String(open));
+    menu.classList.toggle("hidden", !open);
+    if (open) {
+      const idx = items.findIndex((x) => x.value === selectedValue);
+      setActive(idx >= 0 ? idx : items.length > 0 ? 0 : -1);
+      menu.focus?.();
+    } else {
+      menu.removeAttribute?.("aria-activedescendant");
+    }
+  };
+
+  const setActive = (idx) => {
+    const optionEls = Array.from(menu.querySelectorAll(".listbox-option"));
+    optionEls.forEach((el) => el.classList.remove("active"));
+    if (idx < 0 || idx >= optionEls.length) {
+      activeIndex = -1;
+      return;
+    }
+    activeIndex = idx;
+    const activeEl = optionEls[idx];
+    activeEl.classList.add("active");
+    if (activeEl.id) menu.setAttribute?.("aria-activedescendant", activeEl.id);
+    activeEl.scrollIntoView?.({ block: "nearest" });
+  };
+
+  const render = () => {
+    menu.innerHTML = "";
+    if (!items.length) {
+      const li = document.createElement("li");
+      li.className = "listbox-empty";
+      li.setAttribute("role", "presentation");
+      li.textContent = emptyText;
+      menu.appendChild(li);
+      return;
+    }
+    items.forEach((item, idx) => {
+      const li = document.createElement("li");
+      li.id = `${menu.id}-opt-${idx}`;
+      li.className = "listbox-option";
+      li.setAttribute("role", "option");
+      li.setAttribute("aria-selected", String(item.value === selectedValue));
+
+      const nameSpan = document.createElement("span");
+      nameSpan.className = "opt-name";
+      nameSpan.textContent = item.primary;
+      li.appendChild(nameSpan);
+
+      if (item.secondary) {
+        const handleSpan = document.createElement("span");
+        handleSpan.className = "opt-handle";
+        handleSpan.textContent = item.secondary;
+        li.appendChild(handleSpan);
+      }
+
+      li.addEventListener("click", (e) => {
+        e.stopPropagation();
+        choose(idx);
+      });
+      li.addEventListener("mouseenter", () => setActive(idx));
+      menu.appendChild(li);
+    });
+  };
+
+  const choose = (idx) => {
+    const item = items[idx];
+    if (!item) return;
+    selectedValue = item.value;
+    triggerText.textContent = item.triggerLabel || item.primary;
+    render();
+    setOpen(false);
+    trigger.focus?.();
+    if (onSelect) onSelect(item);
+  };
+
+  const handleKeydown = (e) => {
+    if (e.key === "Escape") {
+      if (open) {
+        e.preventDefault();
+        setOpen(false);
+        trigger.focus?.();
+      }
+      return;
+    }
+    if (!open) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        setOpen(true);
+      }
+      return;
+    }
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (items.length) setActive((activeIndex + 1) % items.length);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (items.length) setActive((activeIndex - 1 + items.length) % items.length);
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      if (items.length) setActive(0);
+    } else if (e.key === "End") {
+      e.preventDefault();
+      if (items.length) setActive(items.length - 1);
+    } else if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      if (activeIndex >= 0) choose(activeIndex);
+    } else if (e.key === "Tab") {
+      setOpen(false);
+    } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      typeBuffer += e.key.toLowerCase();
+      clearTimeout(typeTimer);
+      typeTimer = setTimeout(() => { typeBuffer = ""; }, 500);
+      const matchIdx = items.findIndex((it) =>
+        `${it.primary} ${it.secondary || ""}`.toLowerCase().includes(typeBuffer)
+      );
+      if (matchIdx >= 0) setActive(matchIdx);
+    }
+  };
+
+  trigger.addEventListener("click", (e) => {
+    e.stopPropagation();
+    setOpen(!open);
+  });
+  trigger.addEventListener("keydown", handleKeydown);
+  menu.addEventListener("keydown", handleKeydown);
+  document.addEventListener?.("click", (e) => {
+    if (open && !wrap.contains?.(e.target)) setOpen(false);
+  });
+
+  render();
+
+  return {
+    setItems(nextItems, placeholderText) {
+      items = Array.isArray(nextItems) ? nextItems : [];
+      const current = items.find((x) => x.value === selectedValue);
+      if (current) {
+        triggerText.textContent = current.triggerLabel || current.primary;
+      } else {
+        selectedValue = "";
+        triggerText.textContent = placeholderText || emptyText;
+      }
+      render();
+    },
+    setValue(value, fallbackLabel) {
+      selectedValue = value || "";
+      const found = items.find((x) => x.value === selectedValue);
+      if (found) triggerText.textContent = found.triggerLabel || found.primary;
+      else if (fallbackLabel) triggerText.textContent = fallbackLabel;
+      render();
+    },
+    getValue: () => selectedValue,
+    getSelectedItem: () => items.find((x) => x.value === selectedValue) || null,
+    close: () => setOpen(false),
+    setDisabled(disabled) {
+      trigger.disabled = Boolean(disabled);
+      if (disabled && open) setOpen(false);
+    },
+  };
 }
 
 // ==================== MODE TABS ====================
@@ -88,6 +274,8 @@ function switchModeTab(tab) {
   tabUi.setAttribute("aria-selected", String(!isApi));
   paneApi.classList.toggle("hidden", !isApi);
   paneUi.classList.toggle("hidden", isApi);
+  dmListbox.close();
+  formatListbox.close();
   savePrefs();
   if (!isApi) inspectActiveTab();
 }
@@ -97,7 +285,7 @@ tabUi.addEventListener("click", () => switchModeTab("ui"));
 
 // ==================== BACKGROUND API MODE ====================
 const apiEls = {
-  dot: $("apiDot"),
+  statusIcon: $("apiStatusIcon"),
   statusLabel: $("apiStatusLabel"),
   badge: $("apiBadge"),
   progressWrap: $("apiProgressWrap"),
@@ -108,8 +296,17 @@ const apiEls = {
   token: $("apiToken"),
   connectBtn: $("apiConnectBtn"),
   clearTokenBtn: $("apiClearTokenBtn"),
-  userLine: $("apiUserLine"),
-  channelSelect: $("apiChannelSelect"),
+  selfIdentity: $("apiSelfIdentity"),
+  selfName: $("apiSelfName"),
+  selfUsername: $("apiSelfUsername"),
+  dmWrap: $("apiDmWrap"),
+  dmTrigger: $("apiDmTrigger"),
+  dmTriggerText: $("apiDmTriggerText"),
+  dmListbox: $("apiDmListbox"),
+  partnerNameLabel: $("apiPartnerNameLabel"),
+  partnerName: $("apiPartnerName"),
+  partnerUserLabel: $("apiPartnerUserLabel"),
+  partnerUsername: $("apiPartnerUsername"),
   channelId: $("apiChannelId"),
   keyword: $("apiKeyword"),
   after: $("apiAfter"),
@@ -131,19 +328,89 @@ const apiEls = {
   statFailed: $("apiStatFailed"),
   statScanned: $("apiStatScanned"),
   webhookUrl: $("apiWebhookUrl"),
-  backupFormat: $("apiBackupFormat"),
+  formatWrap: $("apiFormatWrap"),
+  formatTrigger: $("apiFormatTrigger"),
+  formatTriggerText: $("apiFormatTriggerText"),
+  formatListbox: $("apiFormatListbox"),
   exportWebhookBtn: $("apiExportWebhookBtn"),
   exportFileBtn: $("apiExportFileBtn"),
   logBox: $("apiLogBox"),
   clearLogBtn: $("apiClearLogBtn"),
 };
 
+let apiChannels = [];
 let apiPendingOpts = null;
 let apiRunning = false;
 let apiConnected = false;
 
+function updateApiPartnerSlots() {
+  const overrideId = apiEls.channelId.value.trim();
+  const pickedId = overrideId || dmListbox.getValue();
+  const ch = apiChannels.find((c) => c.id === pickedId);
+
+  if (!pickedId) {
+    apiEls.partnerNameLabel.textContent = "Person Name";
+    apiEls.partnerUserLabel.textContent = "Username";
+    apiEls.partnerName.textContent = "None selected";
+    apiEls.partnerUsername.textContent = "None";
+    return;
+  }
+
+  if (!ch) {
+    apiEls.partnerNameLabel.textContent = "Channel ID";
+    apiEls.partnerUserLabel.textContent = "Username";
+    apiEls.partnerName.textContent = pickedId;
+    apiEls.partnerUsername.textContent = "Unknown";
+    return;
+  }
+
+  if (ch.isGroup) {
+    apiEls.partnerNameLabel.textContent = "Group Name";
+    apiEls.partnerUserLabel.textContent = "Members";
+    apiEls.partnerName.textContent = ch.displayName || "Group DM";
+    apiEls.partnerUsername.textContent = String(ch.memberCount || "");
+  } else {
+    apiEls.partnerNameLabel.textContent = "Person Name";
+    apiEls.partnerUserLabel.textContent = "Username";
+    apiEls.partnerName.textContent = ch.displayName || ch.username || "Unknown";
+    apiEls.partnerUsername.textContent = ch.username ? formatHandle(ch.username) : "None";
+  }
+}
+
+const dmListbox = createListbox({
+  wrap: apiEls.dmWrap,
+  trigger: apiEls.dmTrigger,
+  triggerText: apiEls.dmTriggerText,
+  menu: apiEls.dmListbox,
+  emptyText: "Connect first to load DMs",
+  onSelect: () => {
+    apiEls.channelId.value = "";
+    updateApiPartnerSlots();
+  },
+});
+
+const formatListbox = createListbox({
+  wrap: apiEls.formatWrap,
+  trigger: apiEls.formatTrigger,
+  triggerText: apiEls.formatTriggerText,
+  menu: apiEls.formatListbox,
+  emptyText: "No formats",
+  onSelect: () => savePrefs(),
+});
+
+formatListbox.setItems(
+  [
+    { value: "txt", primary: ".txt transcript", triggerLabel: ".txt transcript" },
+    { value: "json", primary: ".json full export", triggerLabel: ".json full export" },
+  ],
+  ".txt transcript"
+);
+formatListbox.setValue("txt", ".txt transcript");
+
+apiEls.channelId.addEventListener("input", () => updateApiPartnerSlots());
+
 function selectedApiChannelId() {
-  return apiEls.channelId.value.trim() || apiEls.channelSelect.value.trim();
+  return apiEls.channelId.value.trim() || dmListbox.getValue();
 }
 
 function updateApiStartButton() {
@@ -155,8 +422,9 @@ function updateApiStartButton() {
 }
 
 function setApiInputsDisabled(disabled) {
+  dmListbox.setDisabled(disabled);
+  formatListbox.setDisabled(disabled);
   for (const el of [
-    apiEls.channelSelect,
     apiEls.channelId,
     apiEls.keyword,
     apiEls.after,
@@ -166,7 +434,6 @@ function setApiInputsDisabled(disabled) {
     apiEls.dryRun,
     apiEls.backupFirst,
     apiEls.webhookUrl,
-    apiEls.backupFormat,
     apiEls.exportWebhookBtn,
     apiEls.exportFileBtn,
     apiEls.connectBtn,
@@ -176,28 +443,28 @@ function setApiInputsDisabled(disabled) {
 }
 
 function populateChannels(channels = []) {
-  const prev = apiEls.channelSelect.value;
-  apiEls.channelSelect.innerHTML = "";
-  if (!channels.length) {
-    const opt = document.createElement("option");
-    opt.value = "";
-    opt.textContent = "Connect first to load DMs…";
-    apiEls.channelSelect.appendChild(opt);
+  apiChannels = Array.isArray(channels) ? channels : [];
+  if (!apiChannels.length) {
+    dmListbox.setItems([], "Connect first to load DMs");
+    updateApiPartnerSlots();
     return;
   }
-  const placeholder = document.createElement("option");
-  placeholder.value = "";
-  placeholder.textContent = `Choose a DM (${channels.length} loaded)…`;
-  apiEls.channelSelect.appendChild(placeholder);
-  for (const c of channels) {
-    const opt = document.createElement("option");
-    opt.value = c.id;
-    opt.textContent = c.label;
-    apiEls.channelSelect.appendChild(opt);
-  }
-  if (prev && channels.some((c) => c.id === prev)) {
-    apiEls.channelSelect.value = prev;
-  }
+  const items = apiChannels.map((c) => {
+    const fallbackName = c.displayName || c.label || c.id;
+    const secondary = c.isGroup
+      ? `${c.memberCount || 0} members`
+      : c.username
+        ? formatHandle(c.username)
+        : "";
+    return {
+      value: c.id,
+      primary: fallbackName,
+      secondary,
+      triggerLabel: secondary && !c.isGroup ? `${fallbackName} (${secondary})` : fallbackName,
+    };
+  });
+  dmListbox.setItems(items, `Choose a DM (${items.length} loaded)`);
+  updateApiPartnerSlots();
 }
 
 function applyApiSnapshot(snap) {
@@ -206,13 +473,16 @@ function applyApiSnapshot(snap) {
   apiRunning = Boolean(snap.running);
 
   if (snap.user) {
-    apiEls.userLine.textContent = `Connected as ${snap.user.displayName} (@${snap.user.username})`;
-    apiEls.userLine.classList.remove("hidden");
-    apiEls.badge.textContent = "Ready · No Tab";
+    apiEls.selfIdentity.classList.remove("hidden");
+    apiEls.selfName.textContent = snap.user.displayName || snap.user.username || "Unknown";
+    apiEls.selfUsername.textContent = formatHandle(snap.user.username);
+    apiEls.badge.textContent = "Ready";
     apiEls.badge.className = "badge dm";
   } else {
-    apiEls.userLine.classList.add("hidden");
-    apiEls.badge.textContent = "No Tab Needed";
+    apiEls.selfIdentity.classList.add("hidden");
+    apiEls.selfName.textContent = "Not set";
+    apiEls.selfUsername.textContent = "Not set";
+    apiEls.badge.textContent = "No Tab";
     apiEls.badge.className = "badge";
   }
 
@@ -236,30 +506,30 @@ function applyApiSnapshot(snap) {
     setApiInputsDisabled(true);
     apiEls.statDeletedLabel.textContent =
       snap.mode === "export" ? "Backed Up" : snap.mode === "dryRun" ? "Would Delete" : "Deleted";
-    setDotEl(apiEls.dot, snap.paused ? "warn" : "run");
-    apiEls.statusLabel.textContent = snap.lastStatus || "Running…";
+    setStatusIcon(apiEls.statusIcon, snap.paused ? "warn" : "run");
+    apiEls.statusLabel.textContent = snap.lastStatus || "Running";
   } else {
     setApiInputsDisabled(!apiEls.confirmBar.classList.contains("hidden"));
     updateApiStartButton();
     if (snap.lastStatus && snap.lastStatus !== "Idle") {
-      setDotEl(apiEls.dot, dotModeForStatus(snap.lastStatus));
+      setStatusIcon(apiEls.statusIcon, stateForStatusText(snap.lastStatus));
       apiEls.statusLabel.textContent = snap.lastStatus;
     } else if (apiConnected) {
-      setDotEl(apiEls.dot, "ok");
-      apiEls.statusLabel.textContent = "Connected — pick a DM";
+      setStatusIcon(apiEls.statusIcon, "ok");
+      apiEls.statusLabel.textContent = "Connected: pick a DM";
     } else {
-      setDotEl(apiEls.dot, "");
+      setStatusIcon(apiEls.statusIcon, "idle");
       apiEls.statusLabel.textContent = "Not connected";
     }
   }
 
-  // Progress bar & ETA when Discord search provides total_results
   const total = Number(snap.totalEstimate) || 0;
   const done = Number(snap.stats?.deleted) || 0;
   if (total > 0 && (snap.mode === "delete" || snap.mode === "dryRun")) {
     const pct = Math.max(0, Math.min(100, (done / total) * 100));
     apiEls.progressWrap.classList.remove("hidden");
     apiEls.etaRow.classList.remove("hidden");
+    apiEls.progressWrap.setAttribute("aria-valuenow", String(Math.round(pct)));
     apiEls.progressBar.style.width = `${pct.toFixed(1)}%`;
     apiEls.progressText.textContent = `${done} / ${total} (${Math.round(pct)}%)`;
     const elapsedSec = (Date.now() - (snap.startedAt || Date.now())) / 1000;
@@ -294,7 +564,7 @@ function readApiOptions() {
     maxDeletes,
     dryRun: apiEls.dryRun.checked,
     backupFirst: apiEls.backupFirst.checked,
-    backupFormat: apiEls.backupFormat.value,
+    backupFormat: formatListbox.getValue() || "txt",
     webhookUrl: apiEls.webhookUrl.value.trim(),
   };
 }
@@ -303,11 +573,11 @@ async function launchApiDelete(options) {
   await savePrefs();
   apiEls.confirmBar.classList.add("hidden");
   apiPendingOpts = null;
-  resetLogBox(apiEls.logBox, "Starting background job…");
+  resetLogBox(apiEls.logBox, "Starting background job.");
   const res = await chrome.runtime.sendMessage({ type: "API_START_DELETE", options });
   if (!res?.ok) {
     setApiInputsDisabled(false);
-    setDotEl(apiEls.dot, "err");
+    setStatusIcon(apiEls.statusIcon, "err");
     apiEls.statusLabel.textContent = "Could not start";
     appendLogTo(apiEls.logBox, { time: "", text: res?.error || "Failed to start.", level: "error" });
   }
@@ -315,22 +585,22 @@ async function launchApiDelete(options) {
 
 apiEls.connectBtn.addEventListener("click", async () => {
   apiEls.connectBtn.disabled = true;
-  apiEls.statusLabel.textContent = "Connecting…";
-  setDotEl(apiEls.dot, "run");
+  apiEls.statusLabel.textContent = "Connecting";
+  setStatusIcon(apiEls.statusIcon, "run");
   const rawToken = apiEls.token.value.trim();
   const res = await chrome.runtime.sendMessage({ type: "API_CONNECT", token: rawToken });
   apiEls.connectBtn.disabled = false;
   if (!res?.ok) {
-    setDotEl(apiEls.dot, "err");
+    setStatusIcon(apiEls.statusIcon, "err");
     apiEls.statusLabel.textContent = "Connection failed";
     appendLogTo(apiEls.logBox, { time: "", text: res?.error || "Could not connect.", level: "error" });
     return;
   }
-  apiEls.token.value = ""; // Wipe visible input once stored in service-worker RAM.
+  apiEls.token.value = "";
   applyApiSnapshot(res);
   appendLogTo(apiEls.logBox, {
     time: "",
-    text: `Loaded ${res.channels?.length || 0} DM(s) as @${res.user?.username}. Safe to close Discord tab.`,
+    text: `Loaded ${res.channels?.length || 0} DM(s) as @${res.user?.username}. You can close the Discord tab.`,
     level: "ok",
   });
 });
@@ -344,7 +614,7 @@ apiEls.clearTokenBtn.addEventListener("click", async () => {
   resetLogBox(apiEls.logBox, "Token cleared from memory.");
 });
 
-for (const el of [apiEls.delayMs, apiEls.maxDeletes, apiEls.dryRun, apiEls.backupFormat]) {
+for (const el of [apiEls.delayMs, apiEls.maxDeletes, apiEls.dryRun]) {
   el.addEventListener("change", () => {
     apiEls.delayMs.value = String(clampDelay(apiEls.delayMs.value, 650, 350));
     apiEls.maxDeletes.value = String(clampMaxDeletes(apiEls.maxDeletes.value));
@@ -371,10 +641,8 @@ apiEls.startBtn.addEventListener("click", () => {
     appendLogTo(apiEls.logBox, { time: "", text: "Paste a Discord webhook URL for auto-backup first.", level: "error" });
     return;
   }
-  const label =
-    apiEls.channelSelect.selectedOptions?.[0]?.value === options.channelId
-      ? apiEls.channelSelect.selectedOptions[0].textContent
-      : `Channel ${options.channelId}`;
+  const ch = apiChannels.find((c) => c.id === options.channelId);
+  const label = ch ? (ch.username ? `${ch.displayName} (@${ch.username})` : ch.displayName) : `Channel ${options.channelId}`;
   apiPendingOpts = options;
   apiEls.confirmText.textContent =
     `Permanently delete your messages in "${label}"` +
@@ -393,8 +661,7 @@ apiEls.confirmNo.addEventListener("click", () => {
 });
 
 apiEls.confirmYes.addEventListener("click", () => {
-  const opts = apiPendingOpts || readApiOptions();
-  launchApiDelete(opts);
+  launchApiDelete(apiPendingOpts || readApiOptions());
 });
 
 apiEls.pauseBtn.addEventListener("click", () => {
@@ -424,19 +691,19 @@ async function startApiExport(dest) {
     appendLogTo(apiEls.logBox, { time: "", text: "Paste a Discord webhook URL first.", level: "error" });
     return;
   }
-  resetLogBox(apiEls.logBox, dest === "webhook" ? "Backing up to webhook…" : "Exporting conversation…");
+  resetLogBox(apiEls.logBox, dest === "webhook" ? "Backing up to webhook." : "Exporting conversation.");
   const res = await chrome.runtime.sendMessage({
     type: "API_START_EXPORT",
     options: {
       channelId,
       dest,
-      format: apiEls.backupFormat.value,
+      format: formatListbox.getValue() || "txt",
       webhookUrl,
     },
   });
   if (!res?.ok) {
     appendLogTo(apiEls.logBox, { time: "", text: res?.error || "Export failed.", level: "error" });
-    setDotEl(apiEls.dot, "err");
+    setStatusIcon(apiEls.statusIcon, "err");
   }
 }
 
@@ -446,13 +713,16 @@ apiEls.exportFileBtn.addEventListener("click", () => startApiExport("download"))
 // ==================== UI (NO TOKEN) MODE ====================
 const els = {
   checkBtn: $("checkBtn"),
-  statusDot: $("statusDot"),
+  statusIcon: $("uiStatusIcon"),
   statusLabel: $("statusLabel"),
   routeBadge: $("routeBadge"),
-  channelName: $("channelName"),
-  detectedUser: $("detectedUser"),
+  partnerName: $("partnerName"),
+  partnerUsername: $("partnerUsername"),
+  selfName: $("selfName"),
+  selfUsername: $("selfUsername"),
   visibleCount: $("visibleCount"),
   myDisplayName: $("myDisplayName"),
+  myUsername: $("myUsername"),
   keyword: $("keyword"),
   delayMs: $("delayMs"),
   maxDeletes: $("maxDeletes"),
@@ -496,6 +766,7 @@ function setInputsDisabled(disabled) {
     els.shiftDelete,
     els.allowNonDm,
     els.myDisplayName,
+    els.myUsername,
     els.keyword,
     els.delayMs,
     els.maxDeletes,
@@ -549,6 +820,7 @@ function readCurrentOptions() {
   els.maxDeletes.value = String(maxDeletes);
   return {
     myDisplayName: els.myDisplayName.value.trim(),
+    myUsername: els.myUsername.value.trim(),
     keyword: els.keyword.value.trim(),
     delayMs,
     maxDeletes,
@@ -560,9 +832,11 @@ function readCurrentOptions() {
 
 function validateBeforeConfirm(res, options) {
   if (!res || !res.valid) return "Switch to an open Discord DM chat first.";
-  if (!res.isDmRoute && !options.allowNonDm) return "This is a server channel. Enable 'Allow group DMs / server channels' first.";
-  if (res.isLikelyGroupDm && !options.allowNonDm) return "This is a group DM. Enable 'Allow group DMs / server channels' and enter your display name.";
-  if ((!res.isDmRoute || res.isLikelyGroupDm) && !options.myDisplayName) return "Type your exact display name before running in a group DM or server channel.";
+  if (!res.isDmRoute && !options.allowNonDm) return "This is a server channel. Enable 'Allow group DMs or servers' first.";
+  if (res.isLikelyGroupDm && !options.allowNonDm) return "This is a group DM. Enable 'Allow group DMs or servers' and enter your name or username.";
+  if ((!res.isDmRoute || res.isLikelyGroupDm) && !options.myDisplayName && !options.myUsername) {
+    return "Type your display name or username before running in a group DM or server channel.";
+  }
   if (!res.hasMessageList || !res.hasScroller) return "Discord's message list could not be found on this tab.";
   return null;
 }
@@ -586,6 +860,7 @@ async function savePrefs() {
   const prefs = {
     activeModeTab,
     myDisplayName: els.myDisplayName.value.trim(),
+    myUsername: els.myUsername.value.trim(),
     delayMs: clampDelay(els.delayMs.value, 800, 300),
     maxDeletes: clampMaxDeletes(els.maxDeletes.value),
     dryRun: els.dryRun.checked,
@@ -594,7 +869,7 @@ async function savePrefs() {
     apiDelayMs: clampDelay(apiEls.delayMs.value, 650, 350),
     apiMaxDeletes: clampMaxDeletes(apiEls.maxDeletes.value),
     apiDryRun: apiEls.dryRun.checked,
-    apiBackupFormat: apiEls.backupFormat.value,
+    apiBackupFormat: formatListbox.getValue() || "txt",
   };
   await chrome.storage.local.set({ [PREF_KEY]: prefs });
 }
@@ -614,6 +889,7 @@ async function loadPrefs() {
     paneUi.classList.toggle("hidden", isApi);
   }
   if (typeof p.myDisplayName === "string") els.myDisplayName.value = p.myDisplayName;
+  if (typeof p.myUsername === "string") els.myUsername.value = p.myUsername;
   if (Number.isFinite(p.delayMs)) els.delayMs.value = String(clampDelay(p.delayMs, 800, 300));
   if (Number.isFinite(p.maxDeletes)) els.maxDeletes.value = String(clampMaxDeletes(p.maxDeletes));
   if (typeof p.dryRun === "boolean") els.dryRun.checked = p.dryRun;
@@ -622,7 +898,9 @@ async function loadPrefs() {
   if (Number.isFinite(p.apiDelayMs)) apiEls.delayMs.value = String(clampDelay(p.apiDelayMs, 650, 350));
   if (Number.isFinite(p.apiMaxDeletes)) apiEls.maxDeletes.value = String(clampMaxDeletes(p.apiMaxDeletes));
   if (typeof p.apiDryRun === "boolean") apiEls.dryRun.checked = p.apiDryRun;
-  if (p.apiBackupFormat === "json" || p.apiBackupFormat === "txt") apiEls.backupFormat.value = p.apiBackupFormat;
+  if (p.apiBackupFormat === "json" || p.apiBackupFormat === "txt") {
+    formatListbox.setValue(p.apiBackupFormat, p.apiBackupFormat === "json" ? ".json full export" : ".txt transcript");
+  }
   currentDryRun = els.dryRun.checked;
   updateStartButtonAppearance();
   updateApiStartButton();
@@ -633,13 +911,15 @@ async function inspectActiveTab() {
   const tab = await getActiveTab();
   if (!tab?.id || !tab.url || !tab.url.startsWith("https://discord.com/")) {
     activeTabId = null;
-    setDotEl(els.statusDot, "err");
+    setStatusIcon(els.statusIcon, "err");
     els.statusLabel.textContent = "Open discord.com in this tab";
     els.routeBadge.textContent = "Not Discord";
     els.routeBadge.className = "badge";
-    els.channelName.textContent = "—";
-    els.detectedUser.textContent = "—";
-    els.visibleCount.textContent = "—";
+    els.partnerName.textContent = "None";
+    els.partnerUsername.textContent = "None";
+    els.selfName.textContent = "Not found";
+    els.selfUsername.textContent = "Not found";
+    els.visibleCount.textContent = "0";
     updateStats({ deleted: 0, skipped: 0, failed: 0, scanned: 0 });
     resetLogBox(els.logBox, "Open a DM on discord.com and click Check.");
     setRunningUi(false, false);
@@ -648,27 +928,33 @@ async function inspectActiveTab() {
   activeTabId = tab.id;
   try {
     const res = await ensureInjectedAndSend(tab.id, { type: "DM_DELETER_INSPECT" });
-    els.channelName.textContent = res.channelName || "—";
+    els.partnerName.textContent = res.partnerName || res.channelName || "None";
+    els.partnerUsername.textContent = res.partnerUsername ? formatHandle(res.partnerUsername) : "None";
+    els.selfName.textContent = res.selfName || res.detectedNames?.[0] || "Not found";
+    els.selfUsername.textContent = res.selfUsername
+      ? formatHandle(res.selfUsername)
+      : res.detectedNames?.[1]
+        ? formatHandle(res.detectedNames[1])
+        : "Not found";
     els.visibleCount.textContent = res.hasMessageList ? String(res.visibleMessageCount) : "0";
-    els.detectedUser.textContent = res.detectedNames?.length ? res.detectedNames.join(" / ") : "Not found";
 
     if (!res.valid) {
-      setDotEl(els.statusDot, "warn");
+      setStatusIcon(els.statusIcon, "warn");
       els.statusLabel.textContent = "Open a DM conversation";
       els.routeBadge.textContent = "No chat";
       els.routeBadge.className = "badge warn";
     } else if (res.isDmRoute && !res.isLikelyGroupDm) {
-      setDotEl(els.statusDot, res.running ? (res.paused ? "warn" : "run") : "ok");
+      setStatusIcon(els.statusIcon, res.running ? (res.paused ? "warn" : "run") : "ok");
       els.statusLabel.textContent = res.running ? res.lastStatus : "Ready (1-on-1 DM)";
       els.routeBadge.textContent = "DM";
       els.routeBadge.className = "badge dm";
     } else if (res.isLikelyGroupDm) {
-      setDotEl(els.statusDot, res.running ? (res.paused ? "warn" : "run") : "warn");
+      setStatusIcon(els.statusIcon, res.running ? (res.paused ? "warn" : "run") : "warn");
       els.statusLabel.textContent = res.running ? res.lastStatus : "Group DM detected";
       els.routeBadge.textContent = "Group DM";
       els.routeBadge.className = "badge warn";
     } else {
-      setDotEl(els.statusDot, res.running ? (res.paused ? "warn" : "run") : "warn");
+      setStatusIcon(els.statusIcon, res.running ? (res.paused ? "warn" : "run") : "warn");
       els.statusLabel.textContent = res.running ? res.lastStatus : "Server channel";
       els.routeBadge.textContent = "Server";
       els.routeBadge.className = "badge warn";
@@ -683,7 +969,7 @@ async function inspectActiveTab() {
     }
     return res;
   } catch (err) {
-    setDotEl(els.statusDot, "err");
+    setStatusIcon(els.statusIcon, "err");
     els.statusLabel.textContent = "Reload the Discord tab";
     els.routeBadge.textContent = "Error";
     els.routeBadge.className = "badge";
@@ -699,27 +985,27 @@ async function launchRun(options) {
   const errText = validateBeforeConfirm(res, options);
   if (errText || !activeTabId) {
     appendLogTo(els.logBox, { time: "", text: errText || "Switch to an open Discord DM chat first.", level: "error" }, 150);
-    setDotEl(els.statusDot, "err");
+    setStatusIcon(els.statusIcon, "err");
     return;
   }
   await savePrefs();
   updateStats({ deleted: 0, skipped: 0, failed: 0, scanned: 0 });
-  resetLogBox(els.logBox, "Starting…");
+  resetLogBox(els.logBox, "Starting.");
   setConfirmVisible(false);
   try {
     const started = await ensureInjectedAndSend(activeTabId, { type: "DM_DELETER_START", options });
     if (started?.ok) {
       setRunningUi(true, false, Boolean(started.dryRun), started.dryRun ? "dryRun" : "delete");
-      setDotEl(els.statusDot, "run");
+      setStatusIcon(els.statusIcon, "run");
     } else {
       setRunningUi(false, false);
-      setDotEl(els.statusDot, dotModeForStatus(started?.status || "Blocked"));
+      setStatusIcon(els.statusIcon, stateForStatusText(started?.status || "Blocked"));
       els.statusLabel.textContent = started?.status || "Could not start";
       appendLogTo(els.logBox, { time: "", text: started?.error || "Failed to start.", level: "error" }, 150);
     }
   } catch (err) {
     setRunningUi(false, false);
-    setDotEl(els.statusDot, "err");
+    setStatusIcon(els.statusIcon, "err");
     appendLogTo(els.logBox, { time: "", text: String(err?.message || err), level: "error" }, 150);
   }
 }
@@ -727,7 +1013,7 @@ async function launchRun(options) {
 els.checkBtn.addEventListener("click", () => inspectActiveTab());
 els.clearLogBtn.addEventListener("click", () => resetLogBox(els.logBox, "Log cleared."));
 
-for (const input of [els.myDisplayName, els.delayMs, els.maxDeletes, els.dryRun, els.shiftDelete, els.allowNonDm]) {
+for (const input of [els.myDisplayName, els.myUsername, els.delayMs, els.maxDeletes, els.dryRun, els.shiftDelete, els.allowNonDm]) {
   input.addEventListener("change", () => {
     els.delayMs.value = String(clampDelay(els.delayMs.value, 800, 300));
     els.maxDeletes.value = String(clampMaxDeletes(els.maxDeletes.value));
@@ -746,12 +1032,12 @@ els.startBtn.addEventListener("click", async () => {
   const errText = validateBeforeConfirm(res, options);
   if (errText) {
     appendLogTo(els.logBox, { time: "", text: errText, level: "error" }, 150);
-    setDotEl(els.statusDot, "err");
+    setStatusIcon(els.statusIcon, "err");
     return;
   }
   pendingOptions = options;
   els.confirmText.textContent =
-    `Permanently delete your messages in "${res.channelName}"` +
+    `Permanently delete your messages in "${res.partnerName || res.channelName}"` +
     (options.keyword ? ` matching "${options.keyword}"` : "") +
     (options.maxDeletes > 0 ? ` (up to ${options.maxDeletes})` : "") +
     "? This cannot be undone.";
@@ -780,17 +1066,17 @@ async function startExport(mode) {
   const res = await inspectActiveTab();
   if (!res || !activeTabId || !res.valid) {
     appendLogTo(els.logBox, { time: "", text: "Switch to an open Discord DM chat first.", level: "error" }, 150);
-    setDotEl(els.statusDot, "err");
+    setStatusIcon(els.statusIcon, "err");
     return;
   }
   const webhookUrl = els.webhookUrl.value.trim();
   if (mode === "webhook" && !webhookUrl) {
     appendLogTo(els.logBox, { time: "", text: "Paste a Discord webhook URL first.", level: "error" }, 150);
-    setDotEl(els.statusDot, "err");
+    setStatusIcon(els.statusIcon, "err");
     return;
   }
   updateStats({ deleted: 0, skipped: 0, failed: 0, scanned: 0 });
-  resetLogBox(els.logBox, mode === "webhook" ? "Collecting messages for webhook backup…" : "Collecting messages for .txt export…");
+  resetLogBox(els.logBox, mode === "webhook" ? "Collecting messages for webhook backup." : "Collecting messages for .txt export.");
   try {
     const started = await ensureInjectedAndSend(activeTabId, {
       type: "DM_DELETER_EXPORT",
@@ -798,16 +1084,16 @@ async function startExport(mode) {
     });
     if (started?.ok) {
       setRunningUi(true, false, false, "export");
-      setDotEl(els.statusDot, "run");
+      setStatusIcon(els.statusIcon, "run");
     } else {
       setRunningUi(false, false);
-      setDotEl(els.statusDot, dotModeForStatus(started?.status || "Invalid"));
+      setStatusIcon(els.statusIcon, stateForStatusText(started?.status || "Invalid"));
       els.statusLabel.textContent = started?.status || "Could not export";
       appendLogTo(els.logBox, { time: "", text: started?.error || "Export failed.", level: "error" }, 150);
     }
   } catch (err) {
     setRunningUi(false, false);
-    setDotEl(els.statusDot, "err");
+    setStatusIcon(els.statusIcon, "err");
     appendLogTo(els.logBox, { time: "", text: String(err?.message || err), level: "error" }, 150);
   }
 }
@@ -828,7 +1114,6 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
     return;
   }
 
-  // UI-mode events: ignore updates from non-active tabs.
   if (sender?.tab?.id && sender.tab.id !== activeTabId) return;
   if (msg.type === "DM_DELETER_LOG" && msg.entry) {
     appendLogTo(els.logBox, msg.entry, 150);
@@ -836,7 +1121,7 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
     updateStats(msg.stats);
     setRunningUi(Boolean(msg.running), Boolean(msg.paused), Boolean(msg.dryRun), msg.mode);
     els.statusLabel.textContent = msg.lastStatus || "Idle";
-    setDotEl(els.statusDot, msg.running ? (msg.paused ? "warn" : "run") : dotModeForStatus(msg.lastStatus));
+    setStatusIcon(els.statusIcon, msg.running ? (msg.paused ? "warn" : "run") : stateForStatusText(msg.lastStatus));
   }
 });
 

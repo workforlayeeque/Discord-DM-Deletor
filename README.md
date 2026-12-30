@@ -1,4 +1,4 @@
-# Discord DM Deletor (v2.0.0)
+# Discord DM Deletor (v2.1.0)
 
 A Manifest V3 Chrome extension to delete and back up **your own** Discord DMs — with **two modes**:
 
@@ -7,7 +7,7 @@ A Manifest V3 Chrome extension to delete and back up **your own** Discord DMs �
 
 ## Install in Chrome
 
-1. Download **`Discord-DM-Deletor-v2.0.0.zip`** from the [Releases page](https://github.com/workforlayeeque/Discord-DM-Deletor/releases/latest) (recommended — `manifest.json` is at the ZIP root, so extracting it once gives you the ready-to-load folder with no double nesting).
+1. Download **`Discord-DM-Deletor-v2.1.0.zip`** from the [Releases page](https://github.com/workforlayeeque/Discord-DM-Deletor/releases/latest) (recommended — `manifest.json` is at the ZIP root, so extracting it once gives you the ready-to-load folder with no double nesting).
    - *Alternative:* `git clone https://github.com/workforlayeeque/Discord-DM-Deletor.git`.
    - *(Note: GitHub's **Code → Download ZIP** adds an extra `Discord-DM-Deletor-main/` wrapper folder, which triggers "Manifest file is missing" if you select the outer folder.)*
 2. Right-click the ZIP → **Extract All…**

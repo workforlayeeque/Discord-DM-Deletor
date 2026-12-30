@@ -45,16 +45,44 @@
     return { ok: true, url: normalized };
   }
 
-  function formatChannelLabel(ch) {
+  function getChannelDetails(ch) {
     if (ch.type === 3) {
       const names = (ch.recipients || []).map((r) => r.global_name || r.username).filter(Boolean);
-      const base = ch.name || names.join(", ") || "Group DM";
-      return `[Group] ${base} (${(ch.recipients?.length || 0) + 1})`;
+      const displayName = ch.name || names.join(", ") || "Group DM";
+      const memberCount = (ch.recipients?.length || 0) + 1;
+      return {
+        id: ch.id,
+        type: ch.type,
+        isGroup: true,
+        displayName,
+        username: "",
+        memberCount,
+        label: `[Group] ${displayName} (${memberCount})`,
+      };
     }
     const r = ch.recipients?.[0];
-    if (!r) return `DM ${ch.id}`;
-    const disp = r.global_name || r.username;
-    return disp && disp !== r.username ? `${disp} (@${r.username})` : `@${r.username}`;
+    if (!r) {
+      return {
+        id: ch.id,
+        type: ch.type,
+        isGroup: false,
+        displayName: `DM ${ch.id}`,
+        username: "",
+        memberCount: 2,
+        label: `DM ${ch.id}`,
+      };
+    }
+    const username = r.username || "";
+    const displayName = r.global_name || username;
+    return {
+      id: ch.id,
+      type: ch.type,
+      isGroup: false,
+      displayName,
+      username,
+      memberCount: 2,
+      label: displayName && displayName !== username ? `${displayName} (@${username})` : `@${username}`,
+    };
   }
 
   function formatTranscriptTxt(channelName, channelId, records) {
@@ -335,11 +363,7 @@
           const bi = bigIntSafe(b.last_message_id || b.id);
           return ai > bi ? -1 : ai < bi ? 1 : 0;
         })
-        .map((c) => ({
-          id: c.id,
-          type: c.type,
-          label: formatChannelLabel(c),
-        }));
+        .map(getChannelDetails);
 
       emitState();
       return { ok: true, ...getSnapshot() };

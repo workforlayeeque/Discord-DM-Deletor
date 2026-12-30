@@ -16,8 +16,8 @@ let keepaliveTimer = null;
 
 function setKeepalive(active) {
   if (active && !keepaliveTimer) {
-    // Calling a lightweight extension API keeps the MV3 service worker awake
-    // while a background deletion/export job is actively running.
+    // Lightweight extension API ping keeps the MV3 service worker awake
+    // while a background deletion or export job is running.
     keepaliveTimer = setInterval(() => {
       chrome.runtime.getPlatformInfo(() => {});
     }, 15000);
@@ -31,14 +31,14 @@ function updateBadge(snap) {
   if (!chrome.action || !chrome.action.setBadgeText) return;
   if (snap.running) {
     const n = snap.stats?.deleted || snap.stats?.scanned || 0;
-    const text = n >= 1000 ? `${(n / 1000).toFixed(1)}k` : n > 0 ? String(n) : "…";
-    chrome.action.setBadgeBackgroundColor({ color: snap.paused ? "#f0b232" : "#5865f2" }).catch(() => {});
+    const text = n >= 1000 ? `${(n / 1000).toFixed(1)}k` : n > 0 ? String(n) : "...";
+    chrome.action.setBadgeBackgroundColor({ color: snap.paused ? "#f2bd4e" : "#4854d6" }).catch(() => {});
     chrome.action.setBadgeText({ text }).catch(() => {});
   } else if (String(snap.lastStatus || "").startsWith("Done")) {
     chrome.action.setBadgeBackgroundColor({ color: "#2b8a57" }).catch(() => {});
     chrome.action.setBadgeText({ text: "OK" }).catch(() => {});
   } else if (/^Stopped \(/.test(String(snap.lastStatus || ""))) {
-    chrome.action.setBadgeBackgroundColor({ color: "#da373c" }).catch(() => {});
+    chrome.action.setBadgeBackgroundColor({ color: "#c43035" }).catch(() => {});
     chrome.action.setBadgeText({ text: "!" }).catch(() => {});
   } else {
     chrome.action.setBadgeText({ text: "" }).catch(() => {});
@@ -62,14 +62,6 @@ const api = createApiEngine({
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (!msg?.type) return false;
-
-  if (msg.type === "ENSURE_CONTENT_SCRIPT" && Number.isInteger(msg.tabId)) {
-    chrome.scripting
-      .executeScript({ target: { tabId: msg.tabId }, files: ["content.js"] })
-      .then(() => sendResponse({ ok: true }))
-      .catch((err) => sendResponse({ ok: false, error: String(err?.message || err) }));
-    return true;
-  }
 
   if (msg.type === "API_GET_STATE") {
     sendResponse({ ok: true, snapshot: api.getSnapshot() });

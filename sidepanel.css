@@ -366,6 +366,14 @@ h1 {
   background: var(--color-surface-raised);
 }
 
+.identity-top-flush {
+  margin-top: 0;
+}
+
+.actions-spaced {
+  margin-top: var(--sp-2);
+}
+
 .slot-label {
   display: block;
   font-size: var(--text-xs);

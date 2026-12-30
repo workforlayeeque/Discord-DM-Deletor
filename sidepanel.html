@@ -20,31 +20,14 @@
       </div>
       <div>
         <h1>DM Deletor</h1>
-        <p class="subtitle">Local message manager</p>
+        <p class="subtitle">Background API, no tab needed</p>
       </div>
     </div>
-    <span class="version-pill">v2.1.1</span>
+    <span class="version-pill">v2.2</span>
   </header>
 
-  <nav class="mode-tabs" role="tablist" aria-label="Operating mode">
-    <button id="tabApi" class="mode-tab active" type="button" role="tab" aria-selected="true" aria-controls="paneApi">
-      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M13 2L3 14h7l-1 8 10-12h-7l1-8z" />
-      </svg>
-      <span>Background API</span>
-    </button>
-    <button id="tabUi" class="mode-tab" type="button" role="tab" aria-selected="false" aria-controls="paneUi">
-      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <rect x="3" y="4" width="18" height="16" rx="2" />
-        <path d="M3 9h18" />
-      </svg>
-      <span>UI (No Token)</span>
-    </button>
-  </nav>
-
-  <!-- ==================== BACKGROUND API MODE ==================== -->
-  <main id="paneApi" role="tabpanel" aria-labelledby="tabApi">
-    <section class="card status-card" aria-label="Background job status">
+  <main>
+    <section class="card status-card" aria-label="Job status">
       <div class="status-row">
         <span class="status-indicator" id="apiStatusIcon" data-state="idle" aria-hidden="true">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -52,7 +35,7 @@
           </svg>
         </span>
         <span class="status-label" id="apiStatusLabel" role="status" aria-live="polite">Not connected</span>
-        <span class="badge" id="apiBadge">No Tab</span>
+        <span class="badge" id="apiBadge">Offline</span>
       </div>
 
       <div class="progress-wrap hidden" id="apiProgressWrap" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Deletion progress">
@@ -65,23 +48,30 @@
     </section>
 
     <section class="card" aria-label="Account connection">
-      <div class="field">
-        <label for="apiToken">Discord token <span class="opt">(RAM only, never saved)</span></label>
-        <input id="apiToken" type="password" placeholder="Paste your token" autocomplete="off" spellcheck="false" />
-      </div>
-      <div class="actions">
-        <button id="apiConnectBtn" class="btn btn-primary btn-sm flex-1" type="button">Connect &amp; Load DMs</button>
-        <button id="apiClearTokenBtn" class="btn btn-ghost btn-sm" type="button">Clear</button>
+      <div id="apiTokenForm">
+        <div class="field">
+          <label for="apiToken">Discord token <span class="opt">(RAM only, cleared on connect)</span></label>
+          <input id="apiToken" type="password" placeholder="Paste your token once" autocomplete="off" spellcheck="false" />
+        </div>
+        <div class="actions">
+          <button id="apiConnectBtn" class="btn btn-primary btn-sm flex-1" type="button">Connect &amp; Load DMs</button>
+        </div>
       </div>
 
-      <div class="identity-grid identity-self hidden" id="apiSelfIdentity" aria-label="Connected account">
-        <div class="identity-slot">
-          <span class="slot-label">Your Name</span>
-          <span class="slot-value" id="apiSelfName">Not set</span>
+      <div id="apiConnectedPanel" class="hidden">
+        <div class="identity-grid identity-self identity-top-flush" aria-label="Connected account">
+          <div class="identity-slot">
+            <span class="slot-label">Your Name</span>
+            <span class="slot-value" id="apiSelfName">Not set</span>
+          </div>
+          <div class="identity-slot">
+            <span class="slot-label">Your Username</span>
+            <span class="slot-value mono" id="apiSelfUsername">Not set</span>
+          </div>
         </div>
-        <div class="identity-slot">
-          <span class="slot-label">Your Username</span>
-          <span class="slot-value mono" id="apiSelfUsername">Not set</span>
+        <div class="actions actions-spaced">
+          <button id="apiRefreshBtn" class="btn btn-ghost btn-sm flex-1" type="button">Refresh DMs</button>
+          <button id="apiClearTokenBtn" class="btn btn-danger-outline btn-sm" type="button">Disconnect</button>
         </div>
       </div>
     </section>
@@ -246,157 +236,7 @@
         <button id="apiClearLogBtn" class="btn-link" type="button">Clear</button>
       </div>
       <div class="log-box" id="apiLogBox" role="log" aria-live="polite" aria-relevant="additions">
-        <div class="log-empty">Paste your token and connect to load DMs. Once running, you can close the Discord tab.</div>
-      </div>
-    </section>
-  </main>
-
-  <!-- ==================== UI (NO TOKEN) MODE ==================== -->
-  <main id="paneUi" class="hidden" role="tabpanel" aria-labelledby="tabUi">
-    <section class="card status-card" aria-label="Active Discord tab status">
-      <div class="status-row">
-        <span class="status-indicator" id="uiStatusIcon" data-state="idle" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="9" />
-          </svg>
-        </span>
-        <span class="status-label" id="statusLabel" role="status" aria-live="polite">Checking active tab</span>
-        <span class="badge" id="routeBadge">Idle</span>
-        <button id="checkBtn" class="btn btn-ghost btn-sm" type="button">Check</button>
-      </div>
-
-      <div class="identity-grid" aria-label="Chat partner details">
-        <div class="identity-slot">
-          <span class="slot-label">Person Name</span>
-          <span class="slot-value" id="partnerName">None</span>
-        </div>
-        <div class="identity-slot">
-          <span class="slot-label">Username</span>
-          <span class="slot-value mono" id="partnerUsername">None</span>
-        </div>
-      </div>
-
-      <div class="identity-grid identity-self" aria-label="Detected account details">
-        <div class="identity-slot">
-          <span class="slot-label">Your Name</span>
-          <span class="slot-value" id="selfName">Not found</span>
-        </div>
-        <div class="identity-slot">
-          <span class="slot-label">Your Username</span>
-          <span class="slot-value mono" id="selfUsername">Not found</span>
-        </div>
-      </div>
-
-      <div class="meta-row meta-visible">
-        <span>Visible messages</span>
-        <span id="visibleCount" class="mono">0</span>
-      </div>
-    </section>
-
-    <section class="card" aria-label="UI mode controls">
-      <div class="row-2">
-        <div class="field">
-          <label for="myDisplayName">Your name <span class="opt">(opt.)</span></label>
-          <input id="myDisplayName" type="text" placeholder="Display name" autocomplete="off" />
-        </div>
-        <div class="field">
-          <label for="myUsername">Your username <span class="opt">(opt.)</span></label>
-          <input id="myUsername" type="text" placeholder="handle" autocomplete="off" spellcheck="false" />
-        </div>
-      </div>
-
-      <div class="field">
-        <label for="keyword">Keyword filter <span class="opt">(optional)</span></label>
-        <input id="keyword" type="text" placeholder="All your messages if blank" autocomplete="off" />
-      </div>
-
-      <div class="row-2">
-        <div class="field">
-          <label for="delayMs">Delay (ms)</label>
-          <input id="delayMs" type="number" min="300" max="15000" step="50" value="800" />
-        </div>
-        <div class="field">
-          <label for="maxDeletes">Max delete <span class="opt">(0 = all)</span></label>
-          <input id="maxDeletes" type="number" min="0" max="100000" step="1" value="0" />
-        </div>
-      </div>
-
-      <label class="toggle">
-        <input id="dryRun" type="checkbox" checked />
-        <span><strong>Dry run</strong>: highlight and count without deleting</span>
-      </label>
-
-      <label class="toggle">
-        <input id="shiftDelete" type="checkbox" checked />
-        <span><strong>Shift-delete</strong>: skip confirmation popup</span>
-      </label>
-
-      <label class="toggle">
-        <input id="allowNonDm" type="checkbox" />
-        <span>Allow group DMs or servers (requires name or username)</span>
-      </label>
-    </section>
-
-    <section class="card confirm-bar hidden" id="confirmBar" role="alert">
-      <div class="confirm-head">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
-          <path d="M12 9v4" />
-          <path d="M12 17h.01" />
-        </svg>
-        <p id="confirmText">Delete your messages in this chat? This cannot be undone.</p>
-      </div>
-      <div class="actions">
-        <button id="confirmYes" class="btn btn-danger flex-1" type="button">Confirm Delete</button>
-        <button id="confirmNo" class="btn btn-ghost" type="button">Cancel</button>
-      </div>
-    </section>
-
-    <section class="actions main-actions" aria-label="Primary actions">
-      <button id="startBtn" class="btn btn-primary" type="button">Start Dry Run</button>
-      <button id="pauseBtn" class="btn btn-ghost" type="button" disabled>Pause</button>
-      <button id="stopBtn" class="btn btn-danger-outline" type="button" disabled>Stop</button>
-    </section>
-
-    <section class="metrics-strip" aria-label="Counters">
-      <div class="metric metric-primary">
-        <span class="metric-v" id="statDeleted">0</span>
-        <span class="metric-k" id="statDeletedLabel">Would Delete</span>
-      </div>
-      <div class="metric-group">
-        <div class="metric-mini">
-          <span class="metric-v" id="statScanned">0</span>
-          <span class="metric-k">Scanned</span>
-        </div>
-        <div class="metric-mini">
-          <span class="metric-v" id="statSkipped">0</span>
-          <span class="metric-k">Skipped</span>
-        </div>
-        <div class="metric-mini">
-          <span class="metric-v" id="statFailed">0</span>
-          <span class="metric-k">Failed</span>
-        </div>
-      </div>
-    </section>
-
-    <section class="card" aria-label="Backup conversation">
-      <div class="field">
-        <label for="webhookUrl">Backup webhook URL <span class="opt">(Discord only, not saved)</span></label>
-        <input id="webhookUrl" type="password" placeholder="https://discord.com/api/webhooks/..." autocomplete="off" spellcheck="false" />
-      </div>
-      <div class="actions">
-        <button id="exportWebhookBtn" class="btn btn-ghost btn-sm flex-1" type="button">Send to Webhook</button>
-        <button id="exportTxtBtn" class="btn btn-ghost btn-sm flex-1" type="button">Save .txt</button>
-      </div>
-    </section>
-
-    <section class="card log-card" aria-label="Activity log">
-      <div class="log-header">
-        <span>Activity log</span>
-        <button id="clearLogBtn" class="btn-link" type="button">Clear</button>
-      </div>
-      <div class="log-box" id="logBox" role="log" aria-live="polite" aria-relevant="additions">
-        <div class="log-empty">Open a DM on discord.com and click Check. Tip: Chrome throttles hidden tabs; use Background API mode when tabbed out.</div>
+        <div class="log-empty">Paste your token and connect. Runs in the background even when tabbed out or with the Discord tab closed.</div>
       </div>
     </section>
   </main>

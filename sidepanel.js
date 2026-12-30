@@ -17,7 +17,8 @@ function setStatusIcon(el, state) {
   el.innerHTML = STATUS_SVG[key];
 }
 
-function appendLogTo(box, entry, limit = 200) {
+function appendLog(entry, limit = 200) {
+  const box = apiEls.logBox;
   const empty = box.querySelector(".log-empty");
   if (empty) empty.remove();
   const row = document.createElement("div");
@@ -34,7 +35,8 @@ function appendLogTo(box, entry, limit = 200) {
   box.scrollTop = box.scrollHeight;
 }
 
-function resetLogBox(box, text) {
+function resetLog(text) {
+  const box = apiEls.logBox;
   box.innerHTML = "";
   const empty = document.createElement("div");
   empty.className = "log-empty";
@@ -49,10 +51,10 @@ function stateForStatusText(statusText) {
   return "warn";
 }
 
-function clampDelay(raw, fallback = 800, min = 300) {
+function clampDelay(raw) {
   const n = Number(raw);
-  if (!Number.isFinite(n) || n <= 0) return fallback;
-  return Math.floor(Math.max(min, Math.min(15000, n)));
+  if (!Number.isFinite(n) || n <= 0) return 650;
+  return Math.floor(Math.max(350, Math.min(15000, n)));
 }
 
 function clampMaxDeletes(raw) {
@@ -249,8 +251,6 @@ function createListbox({ wrap, trigger, triggerText, menu, emptyText, onSelect }
       render();
     },
     getValue: () => selectedValue,
-    getSelectedItem: () => items.find((x) => x.value === selectedValue) || null,
-    close: () => setOpen(false),
     setDisabled(disabled) {
       trigger.disabled = Boolean(disabled);
       if (disabled && open) setOpen(false);
@@ -258,32 +258,7 @@ function createListbox({ wrap, trigger, triggerText, menu, emptyText, onSelect }
   };
 }
 
-// ==================== MODE TABS ====================
-const tabApi = $("tabApi");
-const tabUi = $("tabUi");
-const paneApi = $("paneApi");
-const paneUi = $("paneUi");
-let activeModeTab = "api";
-
-function switchModeTab(tab) {
-  activeModeTab = tab === "ui" ? "ui" : "api";
-  const isApi = activeModeTab === "api";
-  tabApi.classList.toggle("active", isApi);
-  tabApi.setAttribute("aria-selected", String(isApi));
-  tabUi.classList.toggle("active", !isApi);
-  tabUi.setAttribute("aria-selected", String(!isApi));
-  paneApi.classList.toggle("hidden", !isApi);
-  paneUi.classList.toggle("hidden", isApi);
-  dmListbox.close();
-  formatListbox.close();
-  savePrefs();
-  if (!isApi) inspectActiveTab();
-}
-
-tabApi.addEventListener("click", () => switchModeTab("api"));
-tabUi.addEventListener("click", () => switchModeTab("ui"));
-
-// ==================== BACKGROUND API MODE ====================
+// ==================== ELEMENTS ====================
 const apiEls = {
   statusIcon: $("apiStatusIcon"),
   statusLabel: $("apiStatusLabel"),
@@ -293,10 +268,12 @@ const apiEls = {
   etaRow: $("apiEtaRow"),
   progressText: $("apiProgressText"),
   etaText: $("apiEtaText"),
+  tokenForm: $("apiTokenForm"),
   token: $("apiToken"),
   connectBtn: $("apiConnectBtn"),
+  connectedPanel: $("apiConnectedPanel"),
+  refreshBtn: $("apiRefreshBtn"),
   clearTokenBtn: $("apiClearTokenBtn"),
-  selfIdentity: $("apiSelfIdentity"),
   selfName: $("apiSelfName"),
   selfUsername: $("apiSelfUsername"),
   dmWrap: $("apiDmWrap"),
@@ -343,7 +320,7 @@ let apiPendingOpts = null;
 let apiRunning = false;
 let apiConnected = false;
 
-function updateApiPartnerSlots() {
+function updatePartnerSlots() {
   const overrideId = apiEls.channelId.value.trim();
   const pickedId = overrideId || dmListbox.getValue();
   const ch = apiChannels.find((c) => c.id === pickedId);
@@ -385,7 +362,7 @@ const dmListbox = createListbox({
   emptyText: "Connect first to load DMs",
   onSelect: () => {
     apiEls.channelId.value = "";
-    updateApiPartnerSlots();
+    updatePartnerSlots();
   },
 });
 
@@ -407,13 +384,13 @@ formatListbox.setItems(
 );
 formatListbox.setValue("txt", ".txt transcript");
 
-apiEls.channelId.addEventListener("input", () => updateApiPartnerSlots());
+apiEls.channelId.addEventListener("input", () => updatePartnerSlots());
 
-function selectedApiChannelId() {
+function selectedChannelId() {
   return apiEls.channelId.value.trim() || dmListbox.getValue();
 }
 
-function updateApiStartButton() {
+function updateStartButton() {
   const dry = apiEls.dryRun.checked;
   apiEls.statDeletedLabel.textContent = dry ? "Would Delete" : "Deleted";
   apiEls.startBtn.textContent = dry ? "Start Dry Run" : "Delete Messages";
@@ -421,7 +398,7 @@ function updateApiStartButton() {
   apiEls.startBtn.classList.toggle("btn-danger", !dry);
 }
 
-function setApiInputsDisabled(disabled) {
+function setInputsDisabled(disabled) {
   dmListbox.setDisabled(disabled);
   formatListbox.setDisabled(disabled);
   for (const el of [
@@ -436,7 +413,7 @@ function setApiInputsDisabled(disabled) {
     apiEls.webhookUrl,
     apiEls.exportWebhookBtn,
     apiEls.exportFileBtn,
-    apiEls.connectBtn,
+    apiEls.refreshBtn,
   ]) {
     el.disabled = disabled;
   }
@@ -446,7 +423,7 @@ function populateChannels(channels = []) {
   apiChannels = Array.isArray(channels) ? channels : [];
   if (!apiChannels.length) {
     dmListbox.setItems([], "Connect first to load DMs");
-    updateApiPartnerSlots();
+    updatePartnerSlots();
     return;
   }
   const items = apiChannels.map((c) => {
@@ -464,25 +441,27 @@ function populateChannels(channels = []) {
     };
   });
   dmListbox.setItems(items, `Choose a DM (${items.length} loaded)`);
-  updateApiPartnerSlots();
+  updatePartnerSlots();
 }
 
-function applyApiSnapshot(snap) {
+function applySnapshot(snap) {
   if (!snap) return;
   apiConnected = Boolean(snap.hasToken && snap.user);
   apiRunning = Boolean(snap.running);
 
-  if (snap.user) {
-    apiEls.selfIdentity.classList.remove("hidden");
+  // When connected, hide the token form completely so no token box stays visible.
+  apiEls.tokenForm.classList.toggle("hidden", apiConnected);
+  apiEls.connectedPanel.classList.toggle("hidden", !apiConnected);
+
+  if (apiConnected) {
     apiEls.selfName.textContent = snap.user.displayName || snap.user.username || "Unknown";
     apiEls.selfUsername.textContent = formatHandle(snap.user.username);
     apiEls.badge.textContent = "Ready";
     apiEls.badge.className = "badge dm";
   } else {
-    apiEls.selfIdentity.classList.add("hidden");
     apiEls.selfName.textContent = "Not set";
     apiEls.selfUsername.textContent = "Not set";
-    apiEls.badge.textContent = "No Tab";
+    apiEls.badge.textContent = "Offline";
     apiEls.badge.className = "badge";
   }
 
@@ -503,14 +482,14 @@ function applyApiSnapshot(snap) {
   if (apiRunning) {
     apiEls.confirmBar.classList.add("hidden");
     apiPendingOpts = null;
-    setApiInputsDisabled(true);
+    setInputsDisabled(true);
     apiEls.statDeletedLabel.textContent =
       snap.mode === "export" ? "Backed Up" : snap.mode === "dryRun" ? "Would Delete" : "Deleted";
     setStatusIcon(apiEls.statusIcon, snap.paused ? "warn" : "run");
     apiEls.statusLabel.textContent = snap.lastStatus || "Running";
   } else {
-    setApiInputsDisabled(!apiEls.confirmBar.classList.contains("hidden"));
-    updateApiStartButton();
+    setInputsDisabled(!apiEls.confirmBar.classList.contains("hidden"));
+    updateStartButton();
     if (snap.lastStatus && snap.lastStatus !== "Idle") {
       setStatusIcon(apiEls.statusIcon, stateForStatusText(snap.lastStatus));
       apiEls.statusLabel.textContent = snap.lastStatus;
@@ -549,19 +528,46 @@ function applyApiSnapshot(snap) {
     chrome.runtime.sendMessage({ type: "API_TAKE_EXPORT" }).then((dl) => {
       if (dl?.ok && dl.content) {
         triggerFileDownload(dl.filename, dl.content, dl.mime);
-        appendLogTo(apiEls.logBox, { time: "", text: `Downloaded ${dl.filename}.`, level: "ok" });
+        appendLog({ time: "", text: `Downloaded ${dl.filename}.`, level: "ok" });
       }
     }).catch(() => {});
   }
 }
 
-function readApiOptions() {
-  const delayMs = clampDelay(apiEls.delayMs.value, 650, 350);
+async function savePrefs() {
+  const prefs = {
+    delayMs: clampDelay(apiEls.delayMs.value),
+    maxDeletes: clampMaxDeletes(apiEls.maxDeletes.value),
+    dryRun: apiEls.dryRun.checked,
+    backupFormat: formatListbox.getValue() || "txt",
+  };
+  await chrome.storage.local.set({ [PREF_KEY]: prefs });
+}
+
+async function loadPrefs() {
+  const data = await chrome.storage.local.get(PREF_KEY);
+  const p = data?.[PREF_KEY];
+  if (!p) return;
+  const savedDelay = Number.isFinite(p.apiDelayMs) ? p.apiDelayMs : p.delayMs;
+  const savedMax = Number.isFinite(p.apiMaxDeletes) ? p.apiMaxDeletes : p.maxDeletes;
+  const savedDry = typeof p.apiDryRun === "boolean" ? p.apiDryRun : p.dryRun;
+  const savedFmt = p.apiBackupFormat || p.backupFormat;
+  if (Number.isFinite(savedDelay)) apiEls.delayMs.value = String(clampDelay(savedDelay));
+  if (Number.isFinite(savedMax)) apiEls.maxDeletes.value = String(clampMaxDeletes(savedMax));
+  if (typeof savedDry === "boolean") apiEls.dryRun.checked = savedDry;
+  if (savedFmt === "json" || savedFmt === "txt") {
+    formatListbox.setValue(savedFmt, savedFmt === "json" ? ".json full export" : ".txt transcript");
+  }
+  updateStartButton();
+}
+
+function readOptions() {
+  const delayMs = clampDelay(apiEls.delayMs.value);
   const maxDeletes = clampMaxDeletes(apiEls.maxDeletes.value);
   apiEls.delayMs.value = String(delayMs);
   apiEls.maxDeletes.value = String(maxDeletes);
   return {
-    channelId: selectedApiChannelId(),
+    channelId: selectedChannelId(),
     keyword: apiEls.keyword.value.trim(),
     afterDate: apiEls.after.value,
     beforeDate: apiEls.before.value,
@@ -574,40 +580,50 @@ function readApiOptions() {
   };
 }
 
-async function launchApiDelete(options) {
-  await savePrefs();
-  apiEls.confirmBar.classList.add("hidden");
-  apiPendingOpts = null;
-  resetLogBox(apiEls.logBox, "Starting background job.");
-  const res = await chrome.runtime.sendMessage({ type: "API_START_DELETE", options });
-  if (!res?.ok) {
-    setApiInputsDisabled(false);
-    setStatusIcon(apiEls.statusIcon, "err");
-    apiEls.statusLabel.textContent = "Could not start";
-    appendLogTo(apiEls.logBox, { time: "", text: res?.error || "Failed to start.", level: "error" });
-  }
-}
-
-apiEls.connectBtn.addEventListener("click", async () => {
+async function doConnect(rawToken) {
   apiEls.connectBtn.disabled = true;
+  apiEls.refreshBtn.disabled = true;
   apiEls.statusLabel.textContent = "Connecting";
   setStatusIcon(apiEls.statusIcon, "run");
-  const rawToken = apiEls.token.value.trim();
   const res = await chrome.runtime.sendMessage({ type: "API_CONNECT", token: rawToken });
   apiEls.connectBtn.disabled = false;
+  apiEls.refreshBtn.disabled = false;
   if (!res?.ok) {
     setStatusIcon(apiEls.statusIcon, "err");
     apiEls.statusLabel.textContent = "Connection failed";
-    appendLogTo(apiEls.logBox, { time: "", text: res?.error || "Could not connect.", level: "error" });
+    appendLog({ time: "", text: res?.error || "Could not connect.", level: "error" });
     return;
   }
   apiEls.token.value = "";
-  applyApiSnapshot(res);
-  appendLogTo(apiEls.logBox, {
+  applySnapshot(res);
+  appendLog({
     time: "",
-    text: `Loaded ${res.channels?.length || 0} DM(s) as @${res.user?.username}. You can close the Discord tab.`,
+    text: `Loaded ${res.channels?.length || 0} DM(s) as @${res.user?.username}.`,
     level: "ok",
   });
+}
+
+async function launchDelete(options) {
+  await savePrefs();
+  apiEls.confirmBar.classList.add("hidden");
+  apiPendingOpts = null;
+  resetLog("Starting background job.");
+  const res = await chrome.runtime.sendMessage({ type: "API_START_DELETE", options });
+  if (!res?.ok) {
+    setInputsDisabled(false);
+    setStatusIcon(apiEls.statusIcon, "err");
+    apiEls.statusLabel.textContent = "Could not start";
+    appendLog({ time: "", text: res?.error || "Failed to start.", level: "error" });
+  }
+}
+
+apiEls.connectBtn.addEventListener("click", () => doConnect(apiEls.token.value.trim()));
+apiEls.refreshBtn.addEventListener("click", () => doConnect(""));
+apiEls.token.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    doConnect(apiEls.token.value.trim());
+  }
 });
 
 apiEls.clearTokenBtn.addEventListener("click", async () => {
@@ -615,39 +631,43 @@ apiEls.clearTokenBtn.addEventListener("click", async () => {
   apiEls.webhookUrl.value = "";
   await chrome.runtime.sendMessage({ type: "API_CLEAR_TOKEN" });
   const st = await chrome.runtime.sendMessage({ type: "API_GET_STATE" });
-  applyApiSnapshot(st?.snapshot);
-  resetLogBox(apiEls.logBox, "Token cleared from memory.");
+  applySnapshot(st?.snapshot);
+  resetLog("Disconnected and cleared token from memory.");
 });
 
 for (const el of [apiEls.delayMs, apiEls.maxDeletes, apiEls.dryRun]) {
   el.addEventListener("change", () => {
-    apiEls.delayMs.value = String(clampDelay(apiEls.delayMs.value, 650, 350));
+    apiEls.delayMs.value = String(clampDelay(apiEls.delayMs.value));
     apiEls.maxDeletes.value = String(clampMaxDeletes(apiEls.maxDeletes.value));
     savePrefs();
-    updateApiStartButton();
+    updateStartButton();
   });
 }
 
 apiEls.startBtn.addEventListener("click", () => {
-  const options = readApiOptions();
+  const options = readOptions();
   if (!apiConnected) {
-    appendLogTo(apiEls.logBox, { time: "", text: "Connect with your Discord token first.", level: "error" });
+    appendLog({ time: "", text: "Connect with your Discord token first.", level: "error" });
     return;
   }
   if (!/^\d{10,25}$/.test(options.channelId)) {
-    appendLogTo(apiEls.logBox, { time: "", text: "Pick a DM or enter a valid Channel ID.", level: "error" });
+    appendLog({ time: "", text: "Pick a DM or enter a valid Channel ID.", level: "error" });
     return;
   }
   if (options.dryRun) {
-    launchApiDelete(options);
+    launchDelete(options);
     return;
   }
   if (options.backupFirst && !options.webhookUrl) {
-    appendLogTo(apiEls.logBox, { time: "", text: "Paste a Discord webhook URL for auto-backup first.", level: "error" });
+    appendLog({ time: "", text: "Paste a Discord webhook URL for auto-backup first.", level: "error" });
     return;
   }
   const ch = apiChannels.find((c) => c.id === options.channelId);
-  const label = ch ? (ch.username ? `${ch.displayName} (@${ch.username})` : ch.displayName) : `Channel ${options.channelId}`;
+  const label = ch
+    ? ch.username
+      ? `${ch.displayName} (@${ch.username})`
+      : ch.displayName
+    : `Channel ${options.channelId}`;
   apiPendingOpts = options;
   apiEls.confirmText.textContent =
     `Permanently delete your messages in "${label}"` +
@@ -656,17 +676,17 @@ apiEls.startBtn.addEventListener("click", () => {
     (options.maxDeletes > 0 ? ` (up to ${options.maxDeletes})` : "") +
     "? This cannot be undone.";
   apiEls.confirmBar.classList.remove("hidden");
-  setApiInputsDisabled(true);
+  setInputsDisabled(true);
 });
 
 apiEls.confirmNo.addEventListener("click", () => {
   apiEls.confirmBar.classList.add("hidden");
   apiPendingOpts = null;
-  setApiInputsDisabled(false);
+  setInputsDisabled(false);
 });
 
 apiEls.confirmYes.addEventListener("click", () => {
-  launchApiDelete(apiPendingOpts || readApiOptions());
+  launchDelete(apiPendingOpts || readOptions());
 });
 
 apiEls.pauseBtn.addEventListener("click", () => {
@@ -678,25 +698,25 @@ apiEls.stopBtn.addEventListener("click", () => {
 });
 
 apiEls.clearLogBtn.addEventListener("click", () => {
-  resetLogBox(apiEls.logBox, "Log cleared.");
+  resetLog("Log cleared.");
 });
 
-async function startApiExport(dest) {
-  const channelId = selectedApiChannelId();
+async function startExport(dest) {
+  const channelId = selectedChannelId();
   if (!apiConnected) {
-    appendLogTo(apiEls.logBox, { time: "", text: "Connect with your Discord token first.", level: "error" });
+    appendLog({ time: "", text: "Connect with your Discord token first.", level: "error" });
     return;
   }
   if (!/^\d{10,25}$/.test(channelId)) {
-    appendLogTo(apiEls.logBox, { time: "", text: "Pick a DM or enter a valid Channel ID.", level: "error" });
+    appendLog({ time: "", text: "Pick a DM or enter a valid Channel ID.", level: "error" });
     return;
   }
   const webhookUrl = apiEls.webhookUrl.value.trim();
   if (dest === "webhook" && !webhookUrl) {
-    appendLogTo(apiEls.logBox, { time: "", text: "Paste a Discord webhook URL first.", level: "error" });
+    appendLog({ time: "", text: "Paste a Discord webhook URL first.", level: "error" });
     return;
   }
-  resetLogBox(apiEls.logBox, dest === "webhook" ? "Backing up to webhook." : "Exporting conversation.");
+  resetLog(dest === "webhook" ? "Backing up to webhook." : "Exporting conversation.");
   const res = await chrome.runtime.sendMessage({
     type: "API_START_EXPORT",
     options: {
@@ -707,436 +727,20 @@ async function startApiExport(dest) {
     },
   });
   if (!res?.ok) {
-    appendLogTo(apiEls.logBox, { time: "", text: res?.error || "Export failed.", level: "error" });
+    appendLog({ time: "", text: res?.error || "Export failed.", level: "error" });
     setStatusIcon(apiEls.statusIcon, "err");
   }
 }
 
-apiEls.exportWebhookBtn.addEventListener("click", () => startApiExport("webhook"));
-apiEls.exportFileBtn.addEventListener("click", () => startApiExport("download"));
+apiEls.exportWebhookBtn.addEventListener("click", () => startExport("webhook"));
+apiEls.exportFileBtn.addEventListener("click", () => startExport("download"));
 
-// ==================== UI (NO TOKEN) MODE ====================
-const els = {
-  checkBtn: $("checkBtn"),
-  statusIcon: $("uiStatusIcon"),
-  statusLabel: $("statusLabel"),
-  routeBadge: $("routeBadge"),
-  partnerName: $("partnerName"),
-  partnerUsername: $("partnerUsername"),
-  selfName: $("selfName"),
-  selfUsername: $("selfUsername"),
-  visibleCount: $("visibleCount"),
-  myDisplayName: $("myDisplayName"),
-  myUsername: $("myUsername"),
-  keyword: $("keyword"),
-  delayMs: $("delayMs"),
-  maxDeletes: $("maxDeletes"),
-  dryRun: $("dryRun"),
-  shiftDelete: $("shiftDelete"),
-  allowNonDm: $("allowNonDm"),
-  confirmBar: $("confirmBar"),
-  confirmText: $("confirmText"),
-  confirmYes: $("confirmYes"),
-  confirmNo: $("confirmNo"),
-  startBtn: $("startBtn"),
-  pauseBtn: $("pauseBtn"),
-  stopBtn: $("stopBtn"),
-  statDeleted: $("statDeleted"),
-  statDeletedLabel: $("statDeletedLabel"),
-  statSkipped: $("statSkipped"),
-  statFailed: $("statFailed"),
-  statScanned: $("statScanned"),
-  webhookUrl: $("webhookUrl"),
-  exportWebhookBtn: $("exportWebhookBtn"),
-  exportTxtBtn: $("exportTxtBtn"),
-  logBox: $("logBox"),
-  clearLogBtn: $("clearLogBtn"),
-};
-
-let activeTabId = null;
-let pendingOptions = null;
-let currentDryRun = true;
-let currentMode = "delete";
-let isRunning = false;
-
-function setConfirmVisible(visible) {
-  els.confirmBar.classList.toggle("hidden", !visible);
-  if (!visible) pendingOptions = null;
-  setInputsDisabled(isRunning || visible);
-}
-
-function setInputsDisabled(disabled) {
-  for (const el of [
-    els.dryRun,
-    els.shiftDelete,
-    els.allowNonDm,
-    els.myDisplayName,
-    els.myUsername,
-    els.keyword,
-    els.delayMs,
-    els.maxDeletes,
-    els.webhookUrl,
-    els.exportWebhookBtn,
-    els.exportTxtBtn,
-  ]) {
-    el.disabled = disabled;
-  }
-}
-
-function updateStartButtonAppearance() {
-  const dry = els.dryRun.checked;
-  els.statDeletedLabel.textContent = dry ? "Would Delete" : "Deleted";
-  els.startBtn.textContent = dry ? "Start Dry Run" : "Delete Messages";
-  els.startBtn.classList.toggle("btn-primary", dry);
-  els.startBtn.classList.toggle("btn-danger", !dry);
-}
-
-function setRunningUi(running, paused, dryRun = currentDryRun, mode = currentMode) {
-  isRunning = running;
-  currentDryRun = Boolean(dryRun);
-  currentMode = mode || (currentDryRun ? "dryRun" : "delete");
-  els.startBtn.disabled = running;
-  els.pauseBtn.disabled = !running;
-  els.stopBtn.disabled = !running;
-  els.pauseBtn.textContent = paused ? "Resume" : "Pause";
-  if (running) {
-    els.confirmBar.classList.add("hidden");
-    pendingOptions = null;
-    setInputsDisabled(true);
-    els.statDeletedLabel.textContent =
-      currentMode === "export" ? "Backed Up" : currentDryRun ? "Would Delete" : "Deleted";
-  } else {
-    setInputsDisabled(!els.confirmBar.classList.contains("hidden"));
-    updateStartButtonAppearance();
-  }
-}
-
-function updateStats(stats = {}) {
-  els.statDeleted.textContent = String(stats.deleted ?? 0);
-  els.statSkipped.textContent = String(stats.skipped ?? 0);
-  els.statFailed.textContent = String(stats.failed ?? 0);
-  els.statScanned.textContent = String(stats.scanned ?? 0);
-}
-
-function readCurrentOptions() {
-  const delayMs = clampDelay(els.delayMs.value, 800, 300);
-  const maxDeletes = clampMaxDeletes(els.maxDeletes.value);
-  els.delayMs.value = String(delayMs);
-  els.maxDeletes.value = String(maxDeletes);
-  return {
-    myDisplayName: els.myDisplayName.value.trim(),
-    myUsername: els.myUsername.value.trim(),
-    keyword: els.keyword.value.trim(),
-    delayMs,
-    maxDeletes,
-    dryRun: els.dryRun.checked,
-    shiftDelete: els.shiftDelete.checked,
-    allowNonDm: els.allowNonDm.checked,
-  };
-}
-
-function validateBeforeConfirm(res, options) {
-  if (!res || !res.valid) return "Switch to an open Discord DM chat first.";
-  if (!res.isDmRoute && !options.allowNonDm) return "This is a server channel. Enable 'Allow group DMs or servers' first.";
-  if (res.isLikelyGroupDm && !options.allowNonDm) return "This is a group DM. Enable 'Allow group DMs or servers' and enter your name or username.";
-  if ((!res.isDmRoute || res.isLikelyGroupDm) && !options.myDisplayName && !options.myUsername) {
-    return "Type your display name or username before running in a group DM or server channel.";
-  }
-  if (!res.hasMessageList || !res.hasScroller) return "Discord's message list could not be found on this tab.";
-  return null;
-}
-
-async function getActiveTab() {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  return tab || null;
-}
-
-async function ensureInjectedAndSend(tabId, message) {
-  try {
-    return await chrome.tabs.sendMessage(tabId, message);
-  } catch {
-    const injected = await chrome.runtime.sendMessage({ type: "ENSURE_CONTENT_SCRIPT", tabId });
-    if (!injected?.ok) throw new Error(injected?.error || "Could not inject script into tab.");
-    return await chrome.tabs.sendMessage(tabId, message);
-  }
-}
-
-async function savePrefs() {
-  const prefs = {
-    activeModeTab,
-    myDisplayName: els.myDisplayName.value.trim(),
-    myUsername: els.myUsername.value.trim(),
-    delayMs: clampDelay(els.delayMs.value, 800, 300),
-    maxDeletes: clampMaxDeletes(els.maxDeletes.value),
-    dryRun: els.dryRun.checked,
-    shiftDelete: els.shiftDelete.checked,
-    allowNonDm: els.allowNonDm.checked,
-    apiDelayMs: clampDelay(apiEls.delayMs.value, 650, 350),
-    apiMaxDeletes: clampMaxDeletes(apiEls.maxDeletes.value),
-    apiDryRun: apiEls.dryRun.checked,
-    apiBackupFormat: formatListbox.getValue() || "txt",
-  };
-  await chrome.storage.local.set({ [PREF_KEY]: prefs });
-}
-
-async function loadPrefs() {
-  const data = await chrome.storage.local.get(PREF_KEY);
-  const p = data?.[PREF_KEY];
-  if (!p) return;
-  if (p.activeModeTab === "ui" || p.activeModeTab === "api") {
-    activeModeTab = p.activeModeTab;
-    const isApi = activeModeTab === "api";
-    tabApi.classList.toggle("active", isApi);
-    tabApi.setAttribute("aria-selected", String(isApi));
-    tabUi.classList.toggle("active", !isApi);
-    tabUi.setAttribute("aria-selected", String(!isApi));
-    paneApi.classList.toggle("hidden", !isApi);
-    paneUi.classList.toggle("hidden", isApi);
-  }
-  if (typeof p.myDisplayName === "string") els.myDisplayName.value = p.myDisplayName;
-  if (typeof p.myUsername === "string") els.myUsername.value = p.myUsername;
-  if (Number.isFinite(p.delayMs)) els.delayMs.value = String(clampDelay(p.delayMs, 800, 300));
-  if (Number.isFinite(p.maxDeletes)) els.maxDeletes.value = String(clampMaxDeletes(p.maxDeletes));
-  if (typeof p.dryRun === "boolean") els.dryRun.checked = p.dryRun;
-  if (typeof p.shiftDelete === "boolean") els.shiftDelete.checked = p.shiftDelete;
-  if (typeof p.allowNonDm === "boolean") els.allowNonDm.checked = p.allowNonDm;
-  if (Number.isFinite(p.apiDelayMs)) apiEls.delayMs.value = String(clampDelay(p.apiDelayMs, 650, 350));
-  if (Number.isFinite(p.apiMaxDeletes)) apiEls.maxDeletes.value = String(clampMaxDeletes(p.apiMaxDeletes));
-  if (typeof p.apiDryRun === "boolean") apiEls.dryRun.checked = p.apiDryRun;
-  if (p.apiBackupFormat === "json" || p.apiBackupFormat === "txt") {
-    formatListbox.setValue(p.apiBackupFormat, p.apiBackupFormat === "json" ? ".json full export" : ".txt transcript");
-  }
-  currentDryRun = els.dryRun.checked;
-  updateStartButtonAppearance();
-  updateApiStartButton();
-}
-
-async function inspectActiveTab() {
-  setConfirmVisible(false);
-  const tab = await getActiveTab();
-  if (!tab?.id || !tab.url || !tab.url.startsWith("https://discord.com/")) {
-    activeTabId = null;
-    setStatusIcon(els.statusIcon, "err");
-    els.statusLabel.textContent = "Open discord.com in this tab";
-    els.routeBadge.textContent = "Not Discord";
-    els.routeBadge.className = "badge";
-    els.partnerName.textContent = "None";
-    els.partnerUsername.textContent = "None";
-    els.selfName.textContent = "Not found";
-    els.selfUsername.textContent = "Not found";
-    els.visibleCount.textContent = "0";
-    updateStats({ deleted: 0, skipped: 0, failed: 0, scanned: 0 });
-    resetLogBox(els.logBox, "Open a DM on discord.com and click Check.");
-    setRunningUi(false, false);
-    return null;
-  }
-  activeTabId = tab.id;
-  try {
-    const res = await ensureInjectedAndSend(tab.id, { type: "DM_DELETER_INSPECT" });
-    els.partnerName.textContent = res.partnerName || res.channelName || "None";
-    els.partnerUsername.textContent = res.partnerUsername ? formatHandle(res.partnerUsername) : "None";
-    els.selfName.textContent = res.selfName || res.detectedNames?.[0] || "Not found";
-    els.selfUsername.textContent = res.selfUsername
-      ? formatHandle(res.selfUsername)
-      : res.detectedNames?.[1]
-        ? formatHandle(res.detectedNames[1])
-        : "Not found";
-    els.visibleCount.textContent = res.hasMessageList ? String(res.visibleMessageCount) : "0";
-
-    if (!res.valid) {
-      setStatusIcon(els.statusIcon, "warn");
-      els.statusLabel.textContent = "Open a DM conversation";
-      els.routeBadge.textContent = "No chat";
-      els.routeBadge.className = "badge warn";
-    } else if (res.isDmRoute && !res.isLikelyGroupDm) {
-      setStatusIcon(els.statusIcon, res.running ? (res.paused ? "warn" : "run") : "ok");
-      els.statusLabel.textContent = res.running ? res.lastStatus : "Ready (1-on-1 DM)";
-      els.routeBadge.textContent = "DM";
-      els.routeBadge.className = "badge dm";
-    } else if (res.isLikelyGroupDm) {
-      setStatusIcon(els.statusIcon, res.running ? (res.paused ? "warn" : "run") : "warn");
-      els.statusLabel.textContent = res.running ? res.lastStatus : "Group DM detected";
-      els.routeBadge.textContent = "Group DM";
-      els.routeBadge.className = "badge warn";
-    } else {
-      setStatusIcon(els.statusIcon, res.running ? (res.paused ? "warn" : "run") : "warn");
-      els.statusLabel.textContent = res.running ? res.lastStatus : "Server channel";
-      els.routeBadge.textContent = "Server";
-      els.routeBadge.className = "badge warn";
-    }
-    updateStats(res.stats);
-    setRunningUi(Boolean(res.running), Boolean(res.paused), Boolean(res.dryRun), res.mode);
-    if (res.logs?.length) {
-      els.logBox.innerHTML = "";
-      for (const entry of res.logs) appendLogTo(els.logBox, entry, 150);
-    } else {
-      resetLogBox(els.logBox, res.valid ? "Ready. Run Dry Run first to preview matched messages." : "Open a DM on discord.com and click Check.");
-    }
-    return res;
-  } catch (err) {
-    setStatusIcon(els.statusIcon, "err");
-    els.statusLabel.textContent = "Reload the Discord tab";
-    els.routeBadge.textContent = "Error";
-    els.routeBadge.className = "badge";
-    setRunningUi(false, false);
-    resetLogBox(els.logBox, "Could not connect to this Discord tab. Reload it and click Check.");
-    appendLogTo(els.logBox, { time: "", text: String(err?.message || err), level: "error" }, 150);
-    return null;
-  }
-}
-
-async function launchRun(options) {
-  const res = await inspectActiveTab();
-  const errText = validateBeforeConfirm(res, options);
-  if (errText || !activeTabId) {
-    appendLogTo(els.logBox, { time: "", text: errText || "Switch to an open Discord DM chat first.", level: "error" }, 150);
-    setStatusIcon(els.statusIcon, "err");
-    return;
-  }
-  await savePrefs();
-  updateStats({ deleted: 0, skipped: 0, failed: 0, scanned: 0 });
-  resetLogBox(els.logBox, "Starting.");
-  setConfirmVisible(false);
-  try {
-    const started = await ensureInjectedAndSend(activeTabId, { type: "DM_DELETER_START", options });
-    if (started?.ok) {
-      setRunningUi(true, false, Boolean(started.dryRun), started.dryRun ? "dryRun" : "delete");
-      setStatusIcon(els.statusIcon, "run");
-    } else {
-      setRunningUi(false, false);
-      setStatusIcon(els.statusIcon, stateForStatusText(started?.status || "Blocked"));
-      els.statusLabel.textContent = started?.status || "Could not start";
-      appendLogTo(els.logBox, { time: "", text: started?.error || "Failed to start.", level: "error" }, 150);
-    }
-  } catch (err) {
-    setRunningUi(false, false);
-    setStatusIcon(els.statusIcon, "err");
-    appendLogTo(els.logBox, { time: "", text: String(err?.message || err), level: "error" }, 150);
-  }
-}
-
-els.checkBtn.addEventListener("click", () => inspectActiveTab());
-els.clearLogBtn.addEventListener("click", () => resetLogBox(els.logBox, "Log cleared."));
-
-for (const input of [els.myDisplayName, els.myUsername, els.delayMs, els.maxDeletes, els.dryRun, els.shiftDelete, els.allowNonDm]) {
-  input.addEventListener("change", () => {
-    els.delayMs.value = String(clampDelay(els.delayMs.value, 800, 300));
-    els.maxDeletes.value = String(clampMaxDeletes(els.maxDeletes.value));
-    savePrefs();
-    updateStartButtonAppearance();
-  });
-}
-
-els.startBtn.addEventListener("click", async () => {
-  const options = readCurrentOptions();
-  if (options.dryRun) {
-    await launchRun(options);
-    return;
-  }
-  const res = await inspectActiveTab();
-  const errText = validateBeforeConfirm(res, options);
-  if (errText) {
-    appendLogTo(els.logBox, { time: "", text: errText, level: "error" }, 150);
-    setStatusIcon(els.statusIcon, "err");
-    return;
-  }
-  pendingOptions = options;
-  els.confirmText.textContent =
-    `Permanently delete your messages in "${res.partnerName || res.channelName}"` +
-    (options.keyword ? ` matching "${options.keyword}"` : "") +
-    (options.maxDeletes > 0 ? ` (up to ${options.maxDeletes})` : "") +
-    "? This cannot be undone.";
-  setConfirmVisible(true);
-});
-
-els.confirmNo.addEventListener("click", () => setConfirmVisible(false));
-els.confirmYes.addEventListener("click", () => launchRun(pendingOptions || readCurrentOptions()));
-
-els.pauseBtn.addEventListener("click", async () => {
-  if (!activeTabId) return;
-  try {
-    const res = await ensureInjectedAndSend(activeTabId, { type: "DM_DELETER_PAUSE" });
-    if (res?.ok) setRunningUi(true, Boolean(res.paused), Boolean(res.dryRun), res.mode);
-  } catch {}
-});
-
-els.stopBtn.addEventListener("click", async () => {
-  if (!activeTabId) return;
-  try {
-    await ensureInjectedAndSend(activeTabId, { type: "DM_DELETER_STOP" });
-  } catch {}
-});
-
-async function startExport(mode) {
-  const res = await inspectActiveTab();
-  if (!res || !activeTabId || !res.valid) {
-    appendLogTo(els.logBox, { time: "", text: "Switch to an open Discord DM chat first.", level: "error" }, 150);
-    setStatusIcon(els.statusIcon, "err");
-    return;
-  }
-  const webhookUrl = els.webhookUrl.value.trim();
-  if (mode === "webhook" && !webhookUrl) {
-    appendLogTo(els.logBox, { time: "", text: "Paste a Discord webhook URL first.", level: "error" }, 150);
-    setStatusIcon(els.statusIcon, "err");
-    return;
-  }
-  updateStats({ deleted: 0, skipped: 0, failed: 0, scanned: 0 });
-  resetLogBox(els.logBox, mode === "webhook" ? "Collecting messages for webhook backup." : "Collecting messages for .txt export.");
-  try {
-    const started = await ensureInjectedAndSend(activeTabId, {
-      type: "DM_DELETER_EXPORT",
-      options: { mode, webhookUrl },
-    });
-    if (started?.ok) {
-      setRunningUi(true, false, false, "export");
-      setStatusIcon(els.statusIcon, "run");
-    } else {
-      setRunningUi(false, false);
-      setStatusIcon(els.statusIcon, stateForStatusText(started?.status || "Invalid"));
-      els.statusLabel.textContent = started?.status || "Could not export";
-      appendLogTo(els.logBox, { time: "", text: started?.error || "Export failed.", level: "error" }, 150);
-    }
-  } catch (err) {
-    setRunningUi(false, false);
-    setStatusIcon(els.statusIcon, "err");
-    appendLogTo(els.logBox, { time: "", text: String(err?.message || err), level: "error" }, 150);
-  }
-}
-
-els.exportWebhookBtn.addEventListener("click", () => startExport("webhook"));
-els.exportTxtBtn.addEventListener("click", () => startExport("download"));
-
-// ==================== MESSAGE ROUTER ====================
-chrome.runtime.onMessage.addListener((msg, sender) => {
+chrome.runtime.onMessage.addListener((msg) => {
   if (!msg?.type) return;
-
   if (msg.type === "API_LOG" && msg.entry) {
-    appendLogTo(apiEls.logBox, msg.entry);
-    return;
-  }
-  if (msg.type === "API_STATE" && msg.snapshot) {
-    applyApiSnapshot(msg.snapshot);
-    return;
-  }
-
-  if (sender?.tab?.id && sender.tab.id !== activeTabId) return;
-  if (msg.type === "DM_DELETER_LOG" && msg.entry) {
-    appendLogTo(els.logBox, msg.entry, 150);
-  } else if (msg.type === "DM_DELETER_STATE") {
-    updateStats(msg.stats);
-    setRunningUi(Boolean(msg.running), Boolean(msg.paused), Boolean(msg.dryRun), msg.mode);
-    els.statusLabel.textContent = msg.lastStatus || "Idle";
-    setStatusIcon(els.statusIcon, msg.running ? (msg.paused ? "warn" : "run") : stateForStatusText(msg.lastStatus));
-  }
-});
-
-chrome.tabs.onActivated.addListener(() => {
-  if (activeModeTab === "ui") inspectActiveTab();
-});
-
-chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
-  if (activeModeTab === "ui" && tabId === activeTabId && changeInfo.url && !isRunning) {
-    inspectActiveTab();
+    appendLog(msg.entry);
+  } else if (msg.type === "API_STATE" && msg.snapshot) {
+    applySnapshot(msg.snapshot);
   }
 });
 
@@ -1145,12 +749,11 @@ loadPrefs().then(async () => {
   try {
     const st = await chrome.runtime.sendMessage({ type: "API_GET_STATE" });
     if (st?.ok && st.snapshot) {
-      applyApiSnapshot(st.snapshot);
+      applySnapshot(st.snapshot);
       if (st.snapshot.logs?.length) {
         apiEls.logBox.innerHTML = "";
-        for (const entry of st.snapshot.logs) appendLogTo(apiEls.logBox, entry);
+        for (const entry of st.snapshot.logs) appendLog(entry);
       }
     }
   } catch {}
-  if (activeModeTab === "ui") inspectActiveTab();
 });

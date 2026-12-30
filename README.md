@@ -23,6 +23,19 @@ A self-contained Manifest V3 Chrome extension that deletes **your own messages**
 6. Uncheck **Dry run**, leave **Shift-delete** checked to skip confirmation dialogs, click **Delete Messages**, and confirm.
 7. Keep Discord in its own visible Chrome window for max speed. You can **Pause/Resume** or **Stop** at any time.
 
+## Expected Speed (v1.1.0, Shift-delete on)
+
+Simulated 1,000-message DM (50/50 split, 20 lazy-loaded pages, 80ms delete latency):
+
+| Delay setting | Rate | 1,000 total msgs (~500 mine) |
+| --- | --- | --- |
+| `300 ms` (min) | `~108 msg/min` | `~4m 30s` |
+| `600 ms` | `~67 msg/min` | `~7m 15s` |
+| `800 ms` (default) | `~54 msg/min` | `~9m 5s` |
+| `1500 ms` | `~32 msg/min` | `~15m 21s` |
+
+Dry run on 1,000 messages takes `~38 s`. Actual runs depend on Discord's latency and rate limits.
+
 ## Notes
 
 - **Group DMs / servers:** Keep **Allow group DMs / server channels** off for 1-on-1 DMs. If enabled, fill in **Your display name / username** so it strictly skips everyone else's messages.

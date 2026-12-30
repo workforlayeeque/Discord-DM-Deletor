@@ -514,6 +514,11 @@ function applyApiSnapshot(snap) {
     if (snap.lastStatus && snap.lastStatus !== "Idle") {
       setStatusIcon(apiEls.statusIcon, stateForStatusText(snap.lastStatus));
       apiEls.statusLabel.textContent = snap.lastStatus;
+      if (snap.mode === "delete" && snap.stats?.deleted > 0) {
+        apiEls.statDeletedLabel.textContent = "Deleted";
+      } else if (snap.mode === "export" && snap.stats?.deleted > 0) {
+        apiEls.statDeletedLabel.textContent = "Backed Up";
+      }
     } else if (apiConnected) {
       setStatusIcon(apiEls.statusIcon, "ok");
       apiEls.statusLabel.textContent = "Connected: pick a DM";

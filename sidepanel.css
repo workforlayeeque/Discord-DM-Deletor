@@ -1,5 +1,7 @@
 /* Design tokens (DTCG-aligned) */
 :root {
+  color-scheme: dark;
+
   /* Surfaces */
   --color-bg: #0e1014;
   --color-surface: #161920;
@@ -77,15 +79,42 @@
   box-sizing: border-box;
 }
 
+html,
 body {
+  width: 100%;
+  max-width: 100%;
   margin: 0;
+  padding: 0;
+}
+
+body {
   padding: var(--sp-3);
   font-family: var(--font-sans);
   font-size: var(--text-base);
   line-height: 1.45;
   background: var(--color-bg);
   color: var(--color-text);
-  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-control) var(--color-bg);
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--color-bg);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--color-border-subtle);
+  border-radius: var(--radius-pill);
+  border: 2px solid var(--color-bg);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-border-control);
 }
 
 :focus-visible {
@@ -163,7 +192,7 @@ h1 {
 /* Mode tabs */
 .mode-tabs {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: var(--sp-1);
   background: var(--color-surface);
   border: 1px solid var(--color-border-subtle);
@@ -173,21 +202,35 @@ h1 {
 }
 
 .mode-tab {
+  min-width: 0;
   min-height: 34px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 5px;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--color-text-secondary);
   font-family: inherit;
-  font-size: var(--text-sm);
+  font-size: var(--text-xs);
   font-weight: 600;
-  padding: 6px var(--sp-2);
+  padding: 6px 6px;
   cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   transition: background var(--dur-fast) var(--ease-std), color var(--dur-fast) var(--ease-std);
+}
+
+.mode-tab svg {
+  flex-shrink: 0;
+}
+
+.mode-tab span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .mode-tab.active {
@@ -300,14 +343,14 @@ h1 {
 /* Dedicated separate Name and Username slots */
 .identity-grid {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   margin-top: var(--sp-2);
 }
 
-@media (min-width: 300px) {
+@media (min-width: 280px) {
   .identity-grid {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
 }
 
@@ -372,9 +415,12 @@ input[type="text"],
 input[type="password"],
 input[type="number"],
 input[type="date"] {
+  display: block;
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   min-height: 34px;
-  padding: 6px 9px;
+  padding: 6px 8px;
   border-radius: var(--radius-md);
   border: 1px solid var(--color-border-control);
   background: var(--color-surface-input);
@@ -383,6 +429,11 @@ input[type="date"] {
   font-size: var(--text-sm);
   color-scheme: dark;
   transition: border-color var(--dur-fast) var(--ease-std);
+}
+
+input[type="date"] {
+  font-size: var(--text-xs);
+  padding: 6px 6px;
 }
 
 input::placeholder {
@@ -404,7 +455,7 @@ input:disabled {
 
 .row-2 {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: var(--sp-2);
   margin-bottom: var(--sp-2);
 }
@@ -414,18 +465,19 @@ input:disabled {
 }
 
 .row-2 .field {
+  min-width: 0;
   margin-bottom: 0;
 }
 
 .row-backup {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--sp-2);
 }
 
-@media (min-width: 320px) {
+@media (min-width: 340px) {
   .row-backup {
-    grid-template-columns: 1.15fr 1fr;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
     align-items: center;
   }
 }
@@ -524,6 +576,7 @@ input:disabled {
 }
 
 .opt-name {
+  flex: 1;
   min-width: 0;
   font-weight: 600;
   white-space: nowrap;
@@ -532,10 +585,13 @@ input:disabled {
 }
 
 .opt-handle {
+  max-width: 45%;
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   color: var(--color-text-muted);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   flex-shrink: 0;
 }
 
@@ -580,6 +636,11 @@ input:disabled {
 .actions {
   display: flex;
   gap: 6px;
+  min-width: 0;
+}
+
+.actions > * {
+  min-width: 0;
 }
 
 .main-actions {
@@ -588,23 +649,27 @@ input:disabled {
 
 .main-actions .btn-primary,
 .main-actions .btn-danger {
-  flex: 1.5;
+  flex: 1.35;
 }
 
 .main-actions .btn-ghost,
 .main-actions .btn-danger-outline {
-  flex: 0.9;
+  flex: 0.8;
 }
 
 .btn {
   min-height: 36px;
+  min-width: 0;
   border: 1px solid transparent;
   border-radius: var(--radius-md);
-  padding: 7px var(--sp-3);
+  padding: 7px 9px;
   font-family: inherit;
-  font-size: var(--text-sm);
+  font-size: var(--text-xs);
   font-weight: 600;
   cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--color-text);
   background: var(--color-surface-raised);
   transition: background var(--dur-fast) var(--ease-std), border-color var(--dur-fast) var(--ease-std), opacity var(--dur-fast) var(--ease-std);
@@ -702,22 +767,23 @@ input:disabled {
 /* Asymmetric metrics strip (primary outcome + compact secondary trio) */
 .metrics-strip {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--sp-2);
   margin-bottom: var(--sp-2);
 }
 
-@media (min-width: 300px) {
+@media (min-width: 280px) {
   .metrics-strip {
-    grid-template-columns: 1.05fr 1.95fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.9fr);
   }
 }
 
 .metric-primary {
+  min-width: 0;
   background: var(--color-surface);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-lg);
-  padding: var(--sp-2) var(--sp-3);
+  padding: var(--sp-2) 10px;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -735,16 +801,20 @@ input:disabled {
   font-size: var(--text-xs);
   color: var(--color-text-secondary);
   margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .metric-group {
+  min-width: 0;
   background: var(--color-surface);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-lg);
-  padding: var(--sp-2);
+  padding: var(--sp-2) 6px;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: var(--sp-1);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
 }
 
 .metric-mini {

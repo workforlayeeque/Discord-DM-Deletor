@@ -51,7 +51,9 @@ function broadcast(msg) {
 
 const api = createApiEngine({
   onState: (snap) => {
-    setKeepalive(snap.running);
+    // Keep the MV3 service worker awake while connected OR running so Chrome
+    // never drops the in-memory session token after 30s of idle time.
+    setKeepalive(snap.running || snap.hasToken);
     broadcast({ type: "API_STATE", snapshot: snap });
   },
   onLog: (entry) => {

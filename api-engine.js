@@ -1,15 +1,25 @@
-/* global self, chrome, FormData, Blob, TextEncoder, fetch */
+/* global FormData, Blob, TextEncoder, fetch */
 (() => {
   const API_BASE = "https://discord.com/api/v9";
   const DISCORD_EPOCH_MS = 1420070400000n;
   const WEBHOOK_URL_RE = /^https:\/\/discord\.com\/api\/webhooks\/(\d+)\/([A-Za-z0-9._-]+)(?:\?[^\s]*)?$/;
   const WEBHOOK_PART_BYTES = 7 * 1024 * 1024;
   const MAX_LOGS = 200;
-  // Standard deletable Discord message types (Default, Reply, Slash, Context Menu, Poll/Voice safe).
-  const DELETABLE_TYPES = new Set([0, 19, 20, 23, 24]);
+  // Standard deletable Discord message types (Default, Reply, Slash, Context Menu).
+  const DELETABLE_TYPES = new Set([0, 19, 20, 23]);
 
   const cleanText = (v) => String(v || "").replace(/\s+/g, " ").trim();
   const normalize = (v) => cleanText(v).toLowerCase();
+
+  function cleanTokenInput(raw) {
+    return String(raw || "")
+      .trim()
+      .replace(/^["'`]+|["'`]+$/g, "")
+      .trim()
+      .replace(/^Bearer\s+/i, "")
+      .replace(/^["'`]+|["'`]+$/g, "")
+      .trim();
+  }
 
   function bigIntSafe(id) {
     try {
@@ -27,7 +37,8 @@
     const diff = BigInt(ms) - DISCORD_EPOCH_MS;
     if (diff <= 0n) return "0";
     const sf = diff << 22n;
-    return (endOfDay ? sf + ((1n << 22n) - 1n) : sf).toString();
+    // +1n past end-of-day makes Discord's exclusive ?before=<id> include the entire day.
+    return (endOfDay ? sf + (1n << 22n) : sf).toString();
   }
 
   function validateWebhookUrl(raw) {
@@ -98,12 +109,8 @@
       const head = ts ? `[${ts}] ${r.author}` : r.author;
       const body = r.content || (r.attachments.length ? "" : "[no text / embed]");
       lines.push(`${head}: ${body}`.trimEnd());
-      if (r.replyTo) {
-        lines.push(`  ↳ reply to ${r.replyTo}`);
-      }
-      for (const att of r.attachments) {
-        lines.push(`  [attachment] ${att}`);
-      }
+      if (r.replyTo) lines.push(`  reply to ${r.replyTo}`);
+      for (const att of r.attachments) lines.push(`  [attachment] ${att}`);
     }
     return lines.join("\n") + "\n";
   }
@@ -138,11 +145,12 @@
   }
 
   function createApiEngine({ onState, onLog, onBadge } = {}) {
-    // Token is kept strictly in RAM — never persisted to chrome.storage, never logged.
+    // Kept strictly in RAM. Never saved to storage, never logged.
     let sessionToken = "";
     let currentUser = null;
     let cachedChannels = [];
-    let lastExport = null; // { filename, content, mime }
+    let lastExport = null;
+    let wakeSleep = null;
 
     const job = {
       running: false,
@@ -152,11 +160,32 @@
       channelId: "",
       channelName: "",
       stats: { deleted: 0, skipped: 0, failed: 0, scanned: 0 },
-      totalEstimate: 0,
       startedAt: 0,
       lastStatus: "Idle",
       logs: [],
     };
+
+    const getSnapshot = () => ({
+      hasToken: Boolean(sessionToken),
+      user: currentUser
+        ? {
+            id: currentUser.id,
+            username: currentUser.username,
+            displayName: currentUser.global_name || currentUser.username,
+          }
+        : null,
+      channels: cachedChannels,
+      running: job.running,
+      paused: job.paused,
+      mode: job.mode,
+      channelId: job.channelId,
+      channelName: job.channelName,
+      stats: { ...job.stats },
+      startedAt: job.startedAt,
+      lastStatus: job.lastStatus,
+      logs: job.logs.slice(-80),
+      hasDownloadReady: Boolean(lastExport),
+    });
 
     const emitState = (statusText) => {
       if (typeof statusText === "string") job.lastStatus = statusText;
@@ -177,31 +206,6 @@
       if (onLog) onLog(entry);
     };
 
-    const getSnapshot = () => ({
-      hasToken: Boolean(sessionToken),
-      user: currentUser
-        ? {
-            id: currentUser.id,
-            username: currentUser.username,
-            displayName: currentUser.global_name || currentUser.username,
-          }
-        : null,
-      channels: cachedChannels,
-      running: job.running,
-      paused: job.paused,
-      mode: job.mode,
-      channelId: job.channelId,
-      channelName: job.channelName,
-      stats: { ...job.stats },
-      totalEstimate: job.totalEstimate,
-      startedAt: job.startedAt,
-      lastStatus: job.lastStatus,
-      logs: job.logs.slice(-60),
-      hasDownloadReady: Boolean(lastExport),
-    });
-
-    let wakeSleep = null;
-
     function cancelActiveSleep() {
       if (wakeSleep) {
         const fn = wakeSleep;
@@ -210,7 +214,6 @@
       }
     }
 
-    // Single cancellable timer using real wall-clock elapsed time (instant wake on Pause/Stop).
     async function sleepInterruptible(ms) {
       let remaining = Math.max(0, ms);
       while (true) {
@@ -242,7 +245,7 @@
       }
     }
 
-    async function discordRequest(path, { method = "GET", allow202 = false, maxRetries = 6 } = {}) {
+    async function discordRequest(path, { method = "GET", maxRetries = 6 } = {}) {
       if (!sessionToken) {
         return { ok: false, status: 401, error: "No Discord token set." };
       }
@@ -252,9 +255,7 @@
         try {
           resp = await fetch(`${API_BASE}${path}`, {
             method,
-            headers: {
-              Authorization: sessionToken,
-            },
+            headers: { Authorization: sessionToken },
           });
         } catch (err) {
           if (attempt < 2) {
@@ -264,9 +265,7 @@
           return { ok: false, status: 0, error: `Network error: ${err?.message || err}` };
         }
 
-        if (resp.status === 204) {
-          return { ok: true, status: 204, data: null };
-        }
+        if (resp.status === 204) return { ok: true, status: 204, data: null };
 
         if (resp.status === 429) {
           let retryMs = 1500;
@@ -280,24 +279,8 @@
             if (Number.isFinite(hdr) && hdr > 0) retryMs = Math.ceil(hdr * 1000) + 150;
           }
           retryMs = Math.max(400, Math.min(30000, retryMs));
-          addLog(`Rate limited (429) — waiting ${(retryMs / 1000).toFixed(1)}s...`, "warn");
+          addLog(`Rate limited (429), waiting ${(retryMs / 1000).toFixed(1)}s`, "warn");
           if (!(await sleepInterruptible(retryMs))) {
-            return { ok: false, status: 0, aborted: true };
-          }
-          continue;
-        }
-
-        if (resp.status === 202 && allow202) {
-          let waitMs = 2000;
-          try {
-            const body = await resp.json();
-            if (Number.isFinite(body?.retry_after)) {
-              waitMs = Math.ceil(body.retry_after * 1000) + 250;
-            }
-          } catch {}
-          waitMs = Math.max(1000, Math.min(10000, waitMs));
-          addLog(`Discord is indexing search results — waiting ${(waitMs / 1000).toFixed(1)}s...`, "info");
-          if (!(await sleepInterruptible(waitMs))) {
             return { ok: false, status: 0, aborted: true };
           }
           continue;
@@ -308,15 +291,9 @@
           data = await resp.json();
         } catch {}
 
-        if (resp.ok) {
-          return { ok: true, status: resp.status, data };
-        }
-        return {
-          ok: false,
-          status: resp.status,
-          data,
-          error: data?.message || `HTTP ${resp.status}`,
-        };
+        if (resp.ok) return { ok: true, status: resp.status, data };
+        const detail = data?.code ? `${data.message || "Error"} (${data.code})` : data?.message || `HTTP ${resp.status}`;
+        return { ok: false, status: resp.status, data, error: detail };
       }
       return { ok: false, status: 429, error: "Too many retries (rate limited)." };
     }
@@ -341,20 +318,18 @@
               retryMs = Math.max(500, Math.min(15000, Math.ceil(d.retry_after * 1000) + 150));
             }
           } catch {}
-          addLog(`Webhook rate limited — waiting ${(retryMs / 1000).toFixed(1)}s...`, "warn");
+          addLog(`Webhook rate limited, waiting ${(retryMs / 1000).toFixed(1)}s`, "warn");
           if (!(await sleepInterruptible(retryMs))) return { ok: false, error: "Stopped by user." };
           continue;
         }
-        if (!resp.ok) {
-          return { ok: false, error: `Webhook returned HTTP ${resp.status}.` };
-        }
+        if (!resp.ok) return { ok: false, error: `Webhook returned HTTP ${resp.status}.` };
         return { ok: true };
       }
       return { ok: false, error: "Webhook failed after repeated rate limits." };
     }
 
     async function connectAndLoadDms(rawToken) {
-      const token = String(rawToken || "").trim();
+      const token = cleanTokenInput(rawToken);
       if (!token && !sessionToken) {
         return { ok: false, error: "Paste your Discord token first." };
       }
@@ -369,14 +344,22 @@
         }
         return {
           ok: false,
-          error: me.status === 401 ? "Invalid or expired Discord token (401)." : me.error,
+          error: me.status === 401 ? "Invalid or expired token (401)." : me.error,
         };
       }
       currentUser = me.data;
 
       const chRes = await discordRequest("/users/@me/channels");
       if (!chRes.ok || !Array.isArray(chRes.data)) {
-        return { ok: false, error: chRes.error || "Could not load DM list." };
+        if (chRes.status === 401) {
+          sessionToken = "";
+          currentUser = null;
+          cachedChannels = [];
+        }
+        return {
+          ok: false,
+          error: chRes.status === 401 ? "Invalid or expired token (401)." : chRes.error || "Could not load DM list.",
+        };
       }
 
       cachedChannels = chRes.data
@@ -388,7 +371,7 @@
         })
         .map(getChannelDetails);
 
-      emitState();
+      emitState("Ready");
       return { ok: true, ...getSnapshot() };
     }
 
@@ -402,7 +385,7 @@
       currentUser = null;
       cachedChannels = [];
       lastExport = null;
-      emitState("Token cleared");
+      emitState("Offline");
       return { ok: true };
     }
 
@@ -412,12 +395,8 @@
 
     function normalizeMessageRecord(m) {
       const attachments = [];
-      for (const a of m.attachments || []) {
-        if (a?.url) attachments.push(a.url);
-      }
-      for (const e of m.embeds || []) {
-        if (e?.url && !attachments.includes(e.url)) attachments.push(e.url);
-      }
+      for (const a of m.attachments || []) if (a?.url) attachments.push(a.url);
+      for (const e of m.embeds || []) if (e?.url && !attachments.includes(e.url)) attachments.push(e.url);
       const authorName = m.author
         ? m.author.global_name && m.author.global_name !== m.author.username
           ? `${m.author.global_name} (@${m.author.username})`
@@ -451,15 +430,13 @@
         const batch = Array.isArray(res.data) ? res.data : [];
         if (batch.length === 0) break;
 
-        for (const m of batch) {
-          all.push(normalizeMessageRecord(m));
-        }
+        for (const m of batch) all.push(normalizeMessageRecord(m));
         job.stats.scanned = all.length;
-        emitState(`Backing up… (${all.length} messages)`);
+        emitState(`Backing up (${all.length})`);
 
         before = batch[batch.length - 1].id;
         if (batch.length < 100) break;
-        if (!(await sleepInterruptible(260))) return { ok: false, aborted: true };
+        if (!(await sleepInterruptible(220))) return { ok: false, aborted: true };
       }
 
       if (job.stopRequested) return { ok: false, aborted: true };
@@ -500,7 +477,7 @@
         const filename = `${stem}_${stamp}.${fmt}`;
         lastExport = { filename, content: fullContent, mime };
         job.stats.deleted = col.records.length;
-        addLog(`Prepared ${col.records.length} message(s) for download (${filename}).`, "ok");
+        addLog(`Saved ${col.records.length} messages (${filename})`, "ok");
         return { ok: true, count: col.records.length, downloadReady: true };
       }
 
@@ -528,7 +505,7 @@
         }
       }
       job.stats.deleted = col.records.length;
-      addLog(`Sent backup (${col.records.length} messages, ${uploadParts.length} file${uploadParts.length === 1 ? "" : "s"}) to webhook.`, "ok");
+      addLog(`Sent ${col.records.length} messages to webhook`, "ok");
       return { ok: true, count: col.records.length };
     }
 
@@ -550,139 +527,42 @@
       if (del.aborted) return "aborted";
       if (del.ok || del.status === 404) {
         job.stats.deleted += 1;
-        const snippet = cleanText(m.content).slice(0, 46) || "[attachment / embed]";
+        const snippet = cleanText(m.content).slice(0, 46) || "[attachment]";
         addLog(`Deleted: "${snippet}"`, "ok");
-        const jitter = Math.min(250, Math.floor(delayMs * 0.25));
+        const jitter = Math.min(200, Math.floor(delayMs * 0.2));
         await sleepInterruptible(delayMs + Math.floor(Math.random() * jitter));
         return "deleted";
       }
       if (del.status === 401) {
-        addLog("Token rejected (401) — stopping.", "error");
+        addLog("Token rejected (401)", "error");
         return "unauthorized";
       }
       if (del.status === 403) {
         job.stats.skipped += 1;
+        addLog(`Skipped (403: ${del.error})`, "warn");
         return "skipped";
       }
       job.stats.failed += 1;
-      addLog(`Failed to delete (${del.error || del.status}).`, "warn");
+      addLog(`Failed: ${del.error || del.status}`, "warn");
       await sleepInterruptible(Math.min(10000, Math.max(1500, delayMs * 2)));
       return "failed";
     }
 
-    async function runDeleteViaSearch(opts, filters) {
-      const { channelId, dryRun, maxDeletes, delayMs } = opts;
-      const seen = new Set();
-      let offset = 0;
-      let consecutiveFailures = 0;
-
-      while (!job.stopRequested) {
-        if (maxDeletes > 0 && job.stats.deleted >= maxDeletes) break;
-
-        const params = new URLSearchParams();
-        params.set("author_id", currentUser.id);
-        params.set("include_nsfw", "true");
-        if (filters.keywordRaw) params.set("content", filters.keywordRaw);
-        if (filters.minId) params.set("min_id", filters.minId);
-        if (filters.maxId) params.set("max_id", filters.maxId);
-        if (offset > 0) params.set("offset", String(offset));
-
-        const res = await discordRequest(
-          `/channels/${encodeURIComponent(channelId)}/messages/search?${params.toString()}`,
-          { allow202: true }
-        );
-        if (res.aborted) return { status: "Stopped" };
-        if (!res.ok) {
-          // Signal caller to fall back cleanly to history pagination.
-          return { fallback: true, error: res.error, statusCode: res.status };
-        }
-
-        const total = Number(res.data?.total_results);
-        if (Number.isFinite(total) && job.totalEstimate === 0) {
-          job.totalEstimate = maxDeletes > 0 ? Math.min(maxDeletes, total) : total;
-        }
-
-        const groups = Array.isArray(res.data?.messages) ? res.data.messages : [];
-        if (groups.length === 0) {
-          return { status: dryRun ? `Done — ${job.stats.deleted} matched` : `Done — deleted ${job.stats.deleted}` };
-        }
-
-        let progressed = false;
-        let skippedInBatch = 0;
-
-        for (const group of groups) {
-          if (job.stopRequested) break;
-          if (maxDeletes > 0 && job.stats.deleted >= maxDeletes) break;
-
-          const hit = Array.isArray(group)
-            ? group.find((x) => x?.hit) || group.find((x) => x?.author?.id === currentUser.id)
-            : null;
-          if (!hit || seen.has(hit.id)) {
-            skippedInBatch += 1;
-            continue;
-          }
-          seen.add(hit.id);
-          progressed = true;
-          job.stats.scanned += 1;
-
-          if (!matchesFilters(hit, filters)) {
-            job.stats.skipped += 1;
-            skippedInBatch += 1;
-            emitState();
-            continue;
-          }
-
-          if (dryRun) {
-            job.stats.deleted += 1;
-            skippedInBatch += 1;
-            const snippet = cleanText(hit.content).slice(0, 46) || "[attachment / embed]";
-            addLog(`[Dry Run] Would delete: "${snippet}"`, "info");
-            emitState();
-            continue;
-          }
-
-          const outcome = await deleteOneMessage(channelId, hit, delayMs);
-          if (outcome === "aborted") return { status: "Stopped" };
-          if (outcome === "unauthorized") return { status: "Stopped (invalid token)" };
-          if (outcome === "deleted") {
-            consecutiveFailures = 0;
-          } else if (outcome === "skipped") {
-            skippedInBatch += 1;
-          } else if (outcome === "failed") {
-            skippedInBatch += 1;
-            consecutiveFailures += 1;
-            if (consecutiveFailures >= 5) {
-              return { status: "Stopped (5 consecutive failures)" };
-            }
-          }
-          emitState();
-        }
-
-        if (dryRun) {
-          offset += groups.length;
-        } else {
-          // Wait briefly when everything in the batch was deleted so search index catches up.
-          offset = progressed ? skippedInBatch : offset + groups.length;
-          if (groups.length > 0 && skippedInBatch === 0) {
-            if (!(await sleepInterruptible(350))) return { status: "Stopped" };
-          }
-        }
-        if (offset >= 5000 && !progressed) {
-          return { fallback: true, error: "Search offset cap reached" };
-        }
-      }
-
-      if (job.stopRequested) return { status: "Stopped" };
-      if (maxDeletes > 0 && job.stats.deleted >= maxDeletes) {
-        return { status: `Done (limit ${maxDeletes} reached)` };
-      }
-      return { status: `Done — deleted ${job.stats.deleted}` };
-    }
-
+    // Reliable direct history pagination: avoids Discord /messages/search returning
+    // 403/202/empty/stale ghosts on DMs, new messages, and Chrome extension origins.
     async function runDeleteViaHistory(opts, filters) {
       const { channelId, dryRun, maxDeletes, delayMs } = opts;
       let before = filters.maxId || "";
       let consecutiveFailures = 0;
+      let lastEmit = 0;
+
+      const emitThrottled = () => {
+        const now = Date.now();
+        if (now - lastEmit >= 200) {
+          lastEmit = now;
+          emitState();
+        }
+      };
 
       while (!job.stopRequested) {
         if (maxDeletes > 0 && job.stats.deleted >= maxDeletes) break;
@@ -690,8 +570,8 @@
         const res = await discordRequest(q);
         if (res.aborted) return { status: "Stopped" };
         if (!res.ok) {
-          addLog(`History scan error: ${res.error}`, "error");
-          return { status: res.status === 401 ? "Stopped (invalid token)" : "Stopped (API error)" };
+          addLog(`Could not read messages: ${res.error}`, "error");
+          return { status: res.status === 401 ? "Stopped (invalid token)" : `Stopped (${res.error})` };
         }
 
         const batch = Array.isArray(res.data) ? res.data : [];
@@ -703,21 +583,21 @@
 
           const idBig = bigIntSafe(m.id);
           if (filters.minIdBig !== null && idBig < filters.minIdBig) {
-            // Reached older than afterDate — stop immediately!
-            return { status: dryRun ? `Done — ${job.stats.deleted} matched` : `Done — deleted ${job.stats.deleted}` };
+            return { status: dryRun ? `Done: ${job.stats.deleted} matched` : `Done: deleted ${job.stats.deleted}` };
           }
 
           job.stats.scanned += 1;
           if (!matchesFilters(m, filters)) {
             job.stats.skipped += 1;
+            emitThrottled();
             continue;
           }
 
           if (dryRun) {
             job.stats.deleted += 1;
-            const snippet = cleanText(m.content).slice(0, 46) || "[attachment / embed]";
-            addLog(`[Dry Run] Would delete: "${snippet}"`, "info");
-            emitState();
+            const snippet = cleanText(m.content).slice(0, 46) || "[attachment]";
+            addLog(`Would delete: "${snippet}"`, "info");
+            emitThrottled();
             continue;
           }
 
@@ -738,24 +618,24 @@
         emitState();
         before = batch[batch.length - 1].id;
         if (batch.length < 100) break;
-        if (!(await sleepInterruptible(260))) return { status: "Stopped" };
+        if (!(await sleepInterruptible(220))) return { status: "Stopped" };
       }
 
       if (job.stopRequested) return { status: "Stopped" };
       if (maxDeletes > 0 && job.stats.deleted >= maxDeletes) {
-        return { status: `Done (limit ${maxDeletes} reached)` };
+        return { status: `Done (limit ${maxDeletes})` };
       }
-      return { status: dryRun ? `Done — ${job.stats.deleted} matched` : `Done — deleted ${job.stats.deleted}` };
+      return { status: dryRun ? `Done: ${job.stats.deleted} matched` : `Done: deleted ${job.stats.deleted}` };
     }
 
     async function startDeleteJob(rawOpts = {}) {
-      if (job.running) return { ok: false, error: "A background job is already running." };
+      if (job.running) return { ok: false, error: "Already running." };
       if (!sessionToken || !currentUser) {
-        return { ok: false, error: "Connect with your Discord token first." };
+        return { ok: false, error: "Connect with your token first." };
       }
       const channelId = String(rawOpts.channelId || "").trim();
       if (!/^\d{10,25}$/.test(channelId)) {
-        return { ok: false, error: "Select a DM or paste a valid numeric Channel ID." };
+        return { ok: false, error: "Select a DM or paste a valid Channel ID." };
       }
 
       const dryRun = Boolean(rawOpts.dryRun);
@@ -775,10 +655,7 @@
 
       const channelName = getChannelLabel(channelId);
       const filters = {
-        keywordRaw,
         keywordNorm: normalize(keywordRaw),
-        minId,
-        maxId,
         minIdBig: minId ? bigIntSafe(minId) : null,
         maxIdBig: maxId ? bigIntSafe(maxId) : null,
       };
@@ -790,19 +667,18 @@
       job.channelId = channelId;
       job.channelName = channelName;
       job.stats = { deleted: 0, skipped: 0, failed: 0, scanned: 0 };
-      job.totalEstimate = 0;
       job.startedAt = Date.now();
       job.logs = [];
       lastExport = null;
 
-      emitState(dryRun ? "Scanning (dry run)..." : "Starting background deletion...");
+      emitState(dryRun ? "Scanning..." : "Deleting...");
 
       (async () => {
         try {
           if (autoBackup) {
             job.mode = "export";
-            addLog(`Auto-backup started for "${channelName}"...`);
-            emitState("Backing up before deleting...");
+            addLog(`Backing up "${channelName}"...`);
+            emitState("Backing up...");
             const bk = await performBackup({
               channelId,
               channelName,
@@ -811,35 +687,21 @@
               webhookUrl,
             });
             if (!bk.ok) {
-              addLog(bk.aborted ? "Stopped during backup — nothing deleted." : `Backup failed: ${bk.error} — aborting delete.`, bk.aborted ? "warn" : "error");
+              addLog(bk.aborted ? "Stopped during backup. Nothing deleted." : `Backup failed: ${bk.error}`, bk.aborted ? "warn" : "error");
               emitState(bk.aborted ? "Stopped" : "Stopped (backup failed)");
               return;
             }
-            // Reset delete stats after backup succeeds
             job.mode = "delete";
             job.stats = { deleted: 0, skipped: 0, failed: 0, scanned: 0 };
-            emitState("Backup complete — deleting...");
+            emitState("Deleting...");
           }
 
-          addLog(
-            `${dryRun ? "Dry run" : "Background deletion"} started for "${channelName}"` +
-              (keywordRaw ? ` | filter: "${keywordRaw}"` : "") +
-              (rawOpts.afterDate ? ` | after: ${rawOpts.afterDate}` : "") +
-              (rawOpts.beforeDate ? ` | before: ${rawOpts.beforeDate}` : "") +
-              (maxDeletes ? ` | limit: ${maxDeletes}` : "")
-          );
+          addLog(`${dryRun ? "Dry run" : "Deleting"} in "${channelName}"`);
+          const res = await runDeleteViaHistory({ channelId, dryRun, maxDeletes, delayMs }, filters);
 
-          const opts = { channelId, dryRun, maxDeletes, delayMs };
-          let res = await runDeleteViaSearch(opts, filters);
-          if (res.fallback && !job.stopRequested) {
-            addLog(`Search unavailable (${res.error || res.statusCode}) — switching to full history scan.`, "warn");
-            res = await runDeleteViaHistory(opts, filters);
-          }
-
-          if (res.status === "Stopped") addLog("Stopped by user.", "warn");
+          if (res.status === "Stopped") addLog("Stopped.", "warn");
           else if (res.status?.startsWith("Done")) addLog(res.status, "ok");
           else if (res.status) addLog(res.status, "error");
-
           emitState(res.status || "Done");
         } finally {
           job.running = false;
@@ -853,13 +715,13 @@
     }
 
     async function startExportJob(rawOpts = {}) {
-      if (job.running) return { ok: false, error: "A background job is already running." };
+      if (job.running) return { ok: false, error: "Already running." };
       if (!sessionToken || !currentUser) {
-        return { ok: false, error: "Connect with your Discord token first." };
+        return { ok: false, error: "Connect with your token first." };
       }
       const channelId = String(rawOpts.channelId || "").trim();
       if (!/^\d{10,25}$/.test(channelId)) {
-        return { ok: false, error: "Select a DM or paste a valid numeric Channel ID." };
+        return { ok: false, error: "Select a DM or paste a valid Channel ID." };
       }
       const dest = rawOpts.dest === "download" ? "download" : "webhook";
       let webhookUrl = "";
@@ -877,12 +739,11 @@
       job.channelId = channelId;
       job.channelName = channelName;
       job.stats = { deleted: 0, skipped: 0, failed: 0, scanned: 0 };
-      job.totalEstimate = 0;
       job.startedAt = Date.now();
       job.logs = [];
       lastExport = null;
 
-      emitState("Exporting conversation...");
+      emitState("Exporting...");
 
       (async () => {
         try {
@@ -894,7 +755,7 @@
             webhookUrl,
           });
           if (bk.aborted) {
-            addLog("Export stopped by user.", "warn");
+            addLog("Export stopped.", "warn");
             emitState("Stopped");
           } else if (!bk.ok) {
             addLog(bk.error || "Export failed.", "error");
@@ -902,8 +763,8 @@
           } else {
             emitState(
               dest === "download"
-                ? `Done — ready to save (${bk.count} msgs)`
-                : `Done — backed up ${bk.count} msgs`
+                ? `Done: saved ${bk.count}`
+                : `Done: backed up ${bk.count}`
             );
           }
         } finally {
@@ -922,7 +783,7 @@
       job.paused = !job.paused;
       cancelActiveSleep();
       addLog(job.paused ? "Paused." : "Resumed.", "warn");
-      emitState(job.paused ? "Paused" : job.mode === "export" ? "Exporting..." : "Running...");
+      emitState(job.paused ? "Paused" : job.mode === "export" ? "Exporting..." : "Deleting...");
       return { ok: true, paused: job.paused };
     }
 
@@ -950,15 +811,10 @@
       stop,
       getSnapshot,
       takeLastExport,
-      // Exposed for unit testing
-      _helpers: { dateToSnowflake, validateWebhookUrl, formatTranscriptTxt, splitTextByBytes },
+      _helpers: { cleanTokenInput, dateToSnowflake, validateWebhookUrl, formatTranscriptTxt, splitTextByBytes },
     };
   }
 
-  if (typeof globalThis !== "undefined") {
-    globalThis.createApiEngine = createApiEngine;
-  }
-  if (typeof module !== "undefined" && module.exports) {
-    module.exports = { createApiEngine };
-  }
+  if (typeof globalThis !== "undefined") globalThis.createApiEngine = createApiEngine;
+  if (typeof module !== "undefined" && module.exports) module.exports = { createApiEngine };
 })();

@@ -9,241 +9,195 @@
 <body>
   <header class="topbar">
     <div class="brand">
-      <div class="brand-mark" aria-hidden="true">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M3 6h18" />
-          <path d="M8 6V4h8v2" />
-          <path d="M6 6l1 14h10l1-14" />
-          <path d="M10 11v5" />
-          <path d="M14 11v5" />
-        </svg>
-      </div>
-      <div>
-        <h1>DM Deletor</h1>
-        <p class="subtitle">Background API, no tab needed</p>
-      </div>
+      <svg class="brand-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 6h18" />
+        <path d="M8 6V4h8v2" />
+        <path d="M6 6l1 14h10l1-14" />
+      </svg>
+      <h1>DM Deletor</h1>
     </div>
-    <span class="version-pill">v2.2</span>
+    <span class="status-pill" id="apiStatusPill" data-state="idle" role="status" aria-live="polite">Offline</span>
   </header>
 
   <main>
-    <section class="card status-card" aria-label="Job status">
-      <div class="status-row">
-        <span class="status-indicator" id="apiStatusIcon" data-state="idle" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="9" />
-          </svg>
-        </span>
-        <span class="status-label" id="apiStatusLabel" role="status" aria-live="polite">Not connected</span>
-        <span class="badge" id="apiBadge">Offline</span>
-      </div>
-
-      <div class="progress-wrap hidden" id="apiProgressWrap" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Deletion progress">
-        <div class="progress-bar" id="apiProgressBar"></div>
-      </div>
-      <div class="meta-row hidden" id="apiEtaRow">
-        <span id="apiProgressText">0 / 0</span>
-        <span id="apiEtaText">Calculating</span>
-      </div>
-    </section>
-
-    <section class="card" aria-label="Account connection">
+    <!-- Account -->
+    <section class="panel" aria-label="Account">
       <div id="apiTokenForm">
-        <div class="field">
-          <label for="apiToken">Discord token <span class="opt">(RAM only, cleared on connect)</span></label>
-          <input id="apiToken" type="password" placeholder="Paste your token once" autocomplete="off" spellcheck="false" />
-        </div>
-        <div class="actions">
-          <button id="apiConnectBtn" class="btn btn-primary btn-sm flex-1" type="button">Connect &amp; Load DMs</button>
+        <label for="apiToken">Discord token <span class="opt">(RAM only)</span></label>
+        <div class="inline-row">
+          <input id="apiToken" type="password" placeholder="Paste token" autocomplete="off" spellcheck="false" />
+          <button id="apiConnectBtn" class="btn btn-primary" type="button">Connect</button>
         </div>
       </div>
 
       <div id="apiConnectedPanel" class="hidden">
-        <div class="identity-grid identity-self identity-top-flush" aria-label="Connected account">
-          <div class="identity-slot">
-            <span class="slot-label">Your Name</span>
-            <span class="slot-value" id="apiSelfName">Not set</span>
+        <div class="identity-grid" aria-label="Your account">
+          <div class="id-slot">
+            <span class="id-label">Your Name</span>
+            <span class="id-value" id="apiSelfName">None</span>
           </div>
-          <div class="identity-slot">
-            <span class="slot-label">Your Username</span>
-            <span class="slot-value mono" id="apiSelfUsername">Not set</span>
+          <div class="id-slot">
+            <span class="id-label">Your Username</span>
+            <span class="id-value mono" id="apiSelfUsername">None</span>
           </div>
         </div>
-        <div class="actions actions-spaced">
-          <button id="apiRefreshBtn" class="btn btn-ghost btn-sm flex-1" type="button">Refresh DMs</button>
-          <button id="apiClearTokenBtn" class="btn btn-danger-outline btn-sm" type="button">Disconnect</button>
+        <div class="row-actions-sm">
+          <button id="apiRefreshBtn" class="btn-link" type="button">Refresh DMs</button>
+          <button id="apiClearTokenBtn" class="btn-link btn-link-danger" type="button">Disconnect</button>
         </div>
       </div>
     </section>
 
-    <section class="card" aria-label="Target person and filters">
-      <div class="field">
-        <span class="field-label" id="apiDmPickerLabel">Select DM</span>
-        <div class="listbox-wrap" id="apiDmWrap">
-          <button
-            id="apiDmTrigger"
-            class="listbox-trigger"
-            type="button"
-            aria-haspopup="listbox"
-            aria-expanded="false"
-            aria-labelledby="apiDmPickerLabel apiDmTriggerText"
-            aria-controls="apiDmListbox"
-          >
-            <span class="listbox-trigger-text" id="apiDmTriggerText">Connect first to load DMs</span>
-            <svg class="chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M6 9l6 6 6-6" />
-            </svg>
-          </button>
-          <ul
-            id="apiDmListbox"
-            class="listbox-menu hidden"
-            role="listbox"
-            tabindex="-1"
-            aria-labelledby="apiDmPickerLabel"
-          ></ul>
+    <!-- Target & Delete -->
+    <section class="panel" aria-label="Delete messages">
+      <span class="field-label" id="apiDmPickerLabel">Direct message</span>
+      <div class="listbox-wrap" id="apiDmWrap">
+        <button
+          id="apiDmTrigger"
+          class="listbox-trigger"
+          type="button"
+          aria-haspopup="listbox"
+          aria-expanded="false"
+          aria-labelledby="apiDmPickerLabel apiDmTriggerText"
+          aria-controls="apiDmListbox"
+        >
+          <span class="listbox-trigger-text" id="apiDmTriggerText">Connect to load DMs</span>
+          <svg class="chevron" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6 9l6 6 6-6" />
+          </svg>
+        </button>
+        <ul id="apiDmListbox" class="listbox-menu hidden" role="listbox" tabindex="-1" aria-labelledby="apiDmPickerLabel"></ul>
+      </div>
+
+      <div class="identity-grid spaced" aria-label="Selected person">
+        <div class="id-slot">
+          <span class="id-label" id="apiPartnerNameLabel">Name</span>
+          <span class="id-value" id="apiPartnerName">None</span>
+        </div>
+        <div class="id-slot">
+          <span class="id-label" id="apiPartnerUserLabel">Username</span>
+          <span class="id-value mono" id="apiPartnerUsername">None</span>
         </div>
       </div>
 
-      <div class="identity-grid" aria-label="Selected person details">
-        <div class="identity-slot">
-          <span class="slot-label" id="apiPartnerNameLabel">Person Name</span>
-          <span class="slot-value" id="apiPartnerName">None selected</span>
-        </div>
-        <div class="identity-slot">
-          <span class="slot-label" id="apiPartnerUserLabel">Username</span>
-          <span class="slot-value mono" id="apiPartnerUsername">None</span>
-        </div>
-      </div>
-
-      <div class="field field-spaced">
-        <label for="apiChannelId">Or paste Channel ID <span class="opt">(optional override)</span></label>
-        <input id="apiChannelId" type="text" inputmode="numeric" placeholder="Numeric ID" autocomplete="off" spellcheck="false" />
-      </div>
-
-      <div class="field">
-        <label for="apiKeyword">Keyword filter <span class="opt">(optional)</span></label>
-        <input id="apiKeyword" type="text" placeholder="All your messages if blank" autocomplete="off" />
-      </div>
-
-      <div class="row-2">
-        <div class="field">
-          <label for="apiAfter">After date</label>
-          <input id="apiAfter" type="date" />
-        </div>
-        <div class="field">
-          <label for="apiBefore">Before date</label>
-          <input id="apiBefore" type="date" />
-        </div>
-      </div>
-
-      <div class="row-2">
-        <div class="field">
-          <label for="apiDelayMs">Delay (ms)</label>
-          <input id="apiDelayMs" type="number" min="350" max="15000" step="50" value="650" />
-        </div>
-        <div class="field">
-          <label for="apiMaxDeletes">Max delete <span class="opt">(0 = all)</span></label>
-          <input id="apiMaxDeletes" type="number" min="0" max="100000" step="1" value="0" />
-        </div>
-      </div>
-
-      <label class="toggle">
-        <input id="apiDryRun" type="checkbox" checked />
-        <span><strong>Dry run</strong>: count matching messages without deleting</span>
-      </label>
-
-      <label class="toggle">
-        <input id="apiBackupFirst" type="checkbox" />
-        <span><strong>Backup to webhook first</strong>: aborts delete if backup fails</span>
-      </label>
-    </section>
-
-    <section class="card confirm-bar hidden" id="apiConfirmBar" role="alert">
-      <div class="confirm-head">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
-          <path d="M12 9v4" />
-          <path d="M12 17h.01" />
-        </svg>
-        <p id="apiConfirmText">Permanently delete your messages in this DM?</p>
-      </div>
-      <div class="actions">
-        <button id="apiConfirmYes" class="btn btn-danger flex-1" type="button">Confirm Delete</button>
-        <button id="apiConfirmNo" class="btn btn-ghost" type="button">Cancel</button>
-      </div>
-    </section>
-
-    <section class="actions main-actions" aria-label="Primary actions">
-      <button id="apiStartBtn" class="btn btn-primary" type="button">Start Dry Run</button>
-      <button id="apiPauseBtn" class="btn btn-ghost" type="button" disabled>Pause</button>
-      <button id="apiStopBtn" class="btn btn-danger-outline" type="button" disabled>Stop</button>
-    </section>
-
-    <section class="metrics-strip" aria-label="Counters">
-      <div class="metric metric-primary">
-        <span class="metric-v" id="apiStatDeleted">0</span>
-        <span class="metric-k" id="apiStatDeletedLabel">Would Delete</span>
-      </div>
-      <div class="metric-group">
-        <div class="metric-mini">
-          <span class="metric-v" id="apiStatScanned">0</span>
-          <span class="metric-k">Scanned</span>
-        </div>
-        <div class="metric-mini">
-          <span class="metric-v" id="apiStatSkipped">0</span>
-          <span class="metric-k">Skipped</span>
-        </div>
-        <div class="metric-mini">
-          <span class="metric-v" id="apiStatFailed">0</span>
-          <span class="metric-k">Failed</span>
-        </div>
-      </div>
-    </section>
-
-    <section class="card" aria-label="Backup conversation">
-      <div class="field">
-        <label for="apiWebhookUrl">Backup webhook URL <span class="opt">(Discord only, not saved)</span></label>
-        <input id="apiWebhookUrl" type="password" placeholder="https://discord.com/api/webhooks/..." autocomplete="off" spellcheck="false" />
-      </div>
-      <div class="row-backup">
-        <div class="listbox-wrap" id="apiFormatWrap">
-          <button
-            id="apiFormatTrigger"
-            class="listbox-trigger btn-sm"
-            type="button"
-            aria-haspopup="listbox"
-            aria-expanded="false"
-            aria-label="Backup file format"
-            aria-controls="apiFormatListbox"
-          >
-            <span class="listbox-trigger-text" id="apiFormatTriggerText">.txt transcript</span>
-            <svg class="chevron" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M6 9l6 6 6-6" />
-            </svg>
-          </button>
-          <ul id="apiFormatListbox" class="listbox-menu hidden" role="listbox" tabindex="-1" aria-label="Backup file format"></ul>
-        </div>
+      <div class="confirm-bar hidden spaced" id="apiConfirmBar" role="alert">
+        <p id="apiConfirmText">Delete all your messages in this DM?</p>
         <div class="actions">
-          <button id="apiExportWebhookBtn" class="btn btn-ghost btn-sm flex-1" type="button">Webhook</button>
-          <button id="apiExportFileBtn" class="btn btn-ghost btn-sm flex-1" type="button">Save</button>
+          <button id="apiConfirmYes" class="btn btn-danger flex-1" type="button">Confirm</button>
+          <button id="apiConfirmNo" class="btn btn-ghost" type="button">Cancel</button>
         </div>
+      </div>
+
+      <div class="actions spaced" id="apiActionRow">
+        <button id="apiStartBtn" class="btn btn-danger flex-1" type="button">Delete My Messages</button>
+        <button id="apiPauseBtn" class="btn btn-ghost hidden" type="button">Pause</button>
+        <button id="apiStopBtn" class="btn btn-danger-outline hidden" type="button">Stop</button>
+      </div>
+
+      <div class="stats-line" aria-label="Counts">
+        <span><strong id="apiStatDeleted">0</strong> <span id="apiStatDeletedLabel">deleted</span></span>
+        <span><strong id="apiStatScanned">0</strong> scanned</span>
+        <span><strong id="apiStatSkipped">0</strong> skipped</span>
+        <span><strong id="apiStatFailed">0</strong> failed</span>
       </div>
     </section>
 
-    <section class="card log-card" aria-label="Activity log">
-      <div class="log-header">
-        <span>Activity log</span>
+    <!-- Collapsible options & backup -->
+    <details class="panel more-panel">
+      <summary>
+        <span>Options &amp; backup</span>
+        <svg class="chevron" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M6 9l6 6 6-6" />
+        </svg>
+      </summary>
+
+      <div class="more-body">
+        <div class="field">
+          <label for="apiChannelId">Channel ID override</label>
+          <input id="apiChannelId" type="text" inputmode="numeric" placeholder="Optional numeric ID" autocomplete="off" spellcheck="false" />
+        </div>
+
+        <div class="field">
+          <label for="apiKeyword">Keyword filter</label>
+          <input id="apiKeyword" type="text" placeholder="Only messages containing..." autocomplete="off" />
+        </div>
+
+        <div class="row-2">
+          <div class="field">
+            <label for="apiAfter">After</label>
+            <input id="apiAfter" type="date" />
+          </div>
+          <div class="field">
+            <label for="apiBefore">Before</label>
+            <input id="apiBefore" type="date" />
+          </div>
+        </div>
+
+        <div class="row-2">
+          <div class="field">
+            <label for="apiDelayMs">Delay (ms)</label>
+            <input id="apiDelayMs" type="number" min="350" max="15000" step="50" value="650" />
+          </div>
+          <div class="field">
+            <label for="apiMaxDeletes">Limit <span class="opt">(0 = all)</span></label>
+            <input id="apiMaxDeletes" type="number" min="0" max="100000" step="1" value="0" />
+          </div>
+        </div>
+
+        <label class="toggle">
+          <input id="apiDryRun" type="checkbox" />
+          <span>Dry run (count only, delete nothing)</span>
+        </label>
+
+        <hr class="divider" />
+
+        <div class="field">
+          <label for="apiWebhookUrl">Backup webhook URL <span class="opt">(not saved)</span></label>
+          <input id="apiWebhookUrl" type="password" placeholder="https://discord.com/api/webhooks/..." autocomplete="off" spellcheck="false" />
+        </div>
+
+        <label class="toggle">
+          <input id="apiBackupFirst" type="checkbox" />
+          <span>Backup to webhook before deleting</span>
+        </label>
+
+        <div class="row-backup spaced">
+          <div class="listbox-wrap" id="apiFormatWrap">
+            <button
+              id="apiFormatTrigger"
+              class="listbox-trigger"
+              type="button"
+              aria-haspopup="listbox"
+              aria-expanded="false"
+              aria-label="Backup file format"
+              aria-controls="apiFormatListbox"
+            >
+              <span class="listbox-trigger-text" id="apiFormatTriggerText">.txt</span>
+              <svg class="chevron" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M6 9l6 6 6-6" />
+              </svg>
+            </button>
+            <ul id="apiFormatListbox" class="listbox-menu hidden" role="listbox" tabindex="-1" aria-label="Backup file format"></ul>
+          </div>
+          <div class="actions">
+            <button id="apiExportWebhookBtn" class="btn btn-ghost flex-1" type="button">Send</button>
+            <button id="apiExportFileBtn" class="btn btn-ghost flex-1" type="button">Save</button>
+          </div>
+        </div>
+      </div>
+    </details>
+
+    <!-- Compact log -->
+    <section class="panel log-panel" aria-label="Activity log">
+      <div class="log-head">
+        <span>Log</span>
         <button id="apiClearLogBtn" class="btn-link" type="button">Clear</button>
       </div>
       <div class="log-box" id="apiLogBox" role="log" aria-live="polite" aria-relevant="additions">
-        <div class="log-empty">Paste your token and connect. Runs in the background even when tabbed out or with the Discord tab closed.</div>
+        <div class="log-empty">Paste your token and click Connect.</div>
       </div>
     </section>
   </main>
-
-  <footer class="footer">
-    Never share your token. Tokens and webhook URLs stay in RAM only. Automated deletion may violate Discord ToS.
-  </footer>
 
   <script src="sidepanel.js"></script>
 </body>

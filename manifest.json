@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Discord DM Deletor",
-  "version": "2.2.0",
-  "description": "Delete and back up your own Discord DMs in the background with no tab needed. Token stays in RAM only.",
+  "version": "3.0.0",
+  "description": "Delete and back up your own Discord DMs in the background with a minimal UI. Token stays in RAM only.",
   "permissions": [
     "sidePanel",
     "storage"

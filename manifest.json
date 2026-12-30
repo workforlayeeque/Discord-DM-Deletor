@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Discord DM Deleter (Local)",
-  "version": "1.1.0",
-  "description": "Delete your own messages in the open Discord DM tab through the browser UI. No token required, 100% local.",
+  "name": "Discord DM Deletor",
+  "version": "2.0.0",
+  "description": "Delete & back up your own Discord DMs — Background API mode (no tab needed) or No-Token UI mode.",
   "permissions": [
     "activeTab",
     "scripting",
@@ -16,7 +16,7 @@
     "service_worker": "background.js"
   },
   "action": {
-    "default_title": "Open Discord DM Deleter",
+    "default_title": "Open Discord DM Deletor",
     "default_icon": {
       "16": "icons/icon16.png",
       "32": "icons/icon32.png",

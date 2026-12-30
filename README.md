@@ -1,45 +1,51 @@
-# Discord DM Deletor
+# Discord DM Deletor (v2.0.0)
 
-A self-contained Manifest V3 Chrome extension that deletes **your own messages** in the currently open Discord DM tab through the normal browser UI — with **Shift-delete**, fast skip handling, and optional **conversation backup** (Discord webhook or local `.txt`).
+A Manifest V3 Chrome extension to delete and back up **your own** Discord DMs — with **two modes**:
 
-- **No user token required:** Never reads, stores, or asks for your Discord token — it clicks Discord's own message actions menu.
-- **No hidden network calls:** Only makes a request if you explicitly paste a `https://discord.com/api/webhooks/...` URL and click **Send to Webhook** (webhook URLs are never saved to storage).
-- **Safe defaults:** Starts in **Dry Run** mode so you can verify what it matches before deleting anything.
+- **Background API Mode** — **No Discord tab needed.** Runs inside the extension's background worker with a live toolbar badge (`42`, `✓`, `!`), progress bar, ETA, DM picker, keyword & date filters, auto-backup, and full `429 Retry-After` handling. Close the Discord tab (and even the side panel) while it works.
+- **UI Mode (No Token)** — Never touches or asks for your token. Deletes directly through Discord's browser UI with **Shift-delete**, Dry Run highlighting, keyword filter, and backup.
 
 ## Install in Chrome
 
-1. Download **`Discord-DM-Deletor-v1.1.0.zip`** from the [Releases page](https://github.com/workforlayeeque/Discord-DM-Deletor/releases/latest) (recommended — `manifest.json` is at the ZIP root, so extracting it once gives you the ready-to-load folder with no double nesting).
+1. Download **`Discord-DM-Deletor-v2.0.0.zip`** from the [Releases page](https://github.com/workforlayeeque/Discord-DM-Deletor/releases/latest) (recommended — `manifest.json` is at the ZIP root, so extracting it once gives you the ready-to-load folder with no double nesting).
    - *Alternative:* `git clone https://github.com/workforlayeeque/Discord-DM-Deletor.git`.
-   - *(Note: GitHub's **Code → Download ZIP** adds an extra `Discord-DM-Deletor-main/` folder inside, which causes "Manifest file is missing" if you select the outer folder.)*
+   - *(Note: GitHub's **Code → Download ZIP** adds an extra `Discord-DM-Deletor-main/` wrapper folder, which triggers "Manifest file is missing" if you select the outer folder.)*
 2. Right-click the ZIP → **Extract All…**
 3. Open `chrome://extensions` in Chrome and turn on **Developer mode** (top-right toggle).
 4. Click **Load unpacked** and select the extracted folder directly.
 
-## How to Use
+## Mode 1: Background API (Close the Tab!)
 
-1. Open [Discord Web](https://discord.com/channels/@me) and navigate to the DM you want to clean.
-2. Click the **DM Deletor** extension icon in the Chrome toolbar to open the side panel.
-3. Click **Check Page** to confirm the chat name, visible messages, and your detected display name.
-4. *(Optional)* Back up the conversation first via **Send to Webhook** (uploads a `.txt` transcript attachment to your Discord webhook, splitting cleanly under 7 MB if huge) or **Save .txt** (local download).
-5. *(Recommended)* Run with **Dry run** checked first — matched messages are outlined in yellow and logged without being deleted.
-6. Uncheck **Dry run**, leave **Shift-delete** checked to skip confirmation dialogs, click **Delete Messages**, and confirm.
-7. Keep Discord in its own visible Chrome window for max speed. You can **Pause/Resume** or **Stop** at any time.
+1. Click the **DM Deletor** toolbar icon to open the side panel on the **Background API** tab.
+2. Paste your Discord token and click **Connect & Load DMs**.
+   - Held **only in RAM** inside the background worker — never saved to `chrome.storage`, never logged, wiped on **Clear** or when Chrome exits, and sent only to `https://discord.com/api/v9/...`.
+3. Pick a DM from the dropdown (or paste a Channel ID).
+4. Optionally set **Keyword**, **After / Before dates**, **Delay (ms)** (default `650ms`, min `350ms`), **Max delete**, or check **Backup to webhook before deleting**.
+5. Run **Start Dry Run** first to preview the exact count, then uncheck **Dry run**, click **Delete Messages**, and confirm.
+6. You can now **close the Discord tab and the side panel** — check the toolbar icon badge or reopen the panel anytime to watch progress, ETA, Pause, or Stop.
 
-## Expected Speed (v1.1.0, Shift-delete on)
+**Backup:** Choose `.txt` transcript or `.json` full export, then click **Webhook** (uploads as an attachment to your Discord webhook, auto-splitting under 7 MB) or **Save** (local download).
 
-Simulated 1,000-message DM (50/50 split, 20 lazy-loaded pages, 80ms delete latency):
+## Mode 2: UI (No Token)
 
-| Delay setting | Rate | 1,000 total msgs (~500 mine) |
-| --- | --- | --- |
-| `300 ms` (min) | `~108 msg/min` | `~4m 30s` |
-| `600 ms` | `~67 msg/min` | `~7m 15s` |
-| `800 ms` (default) | `~54 msg/min` | `~9m 5s` |
-| `1500 ms` | `~32 msg/min` | `~15m 21s` |
+1. Switch to the **UI (No Token)** tab inside the side panel.
+2. Open a DM on [discord.com/channels/@me](https://discord.com/channels/@me) and click **Check**.
+3. Run **Start Dry Run** first, then uncheck **Dry run** (leave **Shift-delete** checked to skip confirmation dialogs), click **Delete Messages**, and confirm.
+4. Keep Discord in its own visible Chrome window for best speed.
 
-Dry run on 1,000 messages takes `~38 s`. Actual runs depend on Discord's latency and rate limits.
+## Expected Speed
 
-## Notes
+| Mode | Delay | Rate | 500 own msgs |
+| --- | --- | --- | --- |
+| Background API | `650 ms` (default) | `~75–85 msg/min` | `~6–7 min` |
+| Background API | `350 ms` (min) | `~110–130 msg/min` | `~4–5 min` |
+| UI (Shift-delete) | `800 ms` (default) | `~54 msg/min` | `~9 min` |
 
-- **Group DMs / servers:** Keep **Allow group DMs / server channels** off for 1-on-1 DMs. If enabled, fill in **Your display name / username** so it strictly skips everyone else's messages.
-- **Rate limits & ToS:** Default delay is `800ms` (min `300ms`). Lower delays delete faster, though Discord may rate-limit (`429`) and the extension automatically backs off on failures. Automated deletion on a user account technically violates Discord's Terms of Service.
-- **Layout changes:** If Discord updates its UI selectors and menus fail to open, the extension automatically stops after 5 consecutive failures.
+Actual speed depends on Discord latency and `429` rate limits (handled automatically).
+
+## Security & ToS
+
+- **Permissions:** Only `activeTab`, `scripting`, `sidePanel`, `storage`, and `https://discord.com/*`. Zero analytics, zero third-party servers.
+- **Credentials:** User tokens and webhook URLs are **never** persisted to disk or logged. Never share your token with anyone.
+- **Only your messages:** Background API checks `author.id === currentUser.id` on every single delete and skips system messages.
+- **Discord ToS:** Automated message deletion on a user account technically violates Discord's Terms of Service. Use at your own risk with reasonable delays.

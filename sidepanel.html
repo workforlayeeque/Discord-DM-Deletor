@@ -3,134 +3,282 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Discord DM Deleter</title>
+  <title>Discord DM Deletor</title>
   <link rel="stylesheet" href="sidepanel.css" />
 </head>
 <body>
   <header class="topbar">
     <div>
-      <h1>DM Deleter</h1>
-      <p class="subtitle">Local UI cleaner · No token read</p>
+      <h1>DM Deletor <span class="ver">v2.0</span></h1>
+      <p class="subtitle">Background API (no tab) · or No-Token UI</p>
     </div>
-    <button id="checkBtn" class="btn btn-ghost btn-sm" title="Refresh active Discord tab">Check Page</button>
   </header>
 
-  <section class="card status-card" id="statusCard">
-    <div class="status-row">
-      <span class="dot" id="statusDot"></span>
-      <span class="status-label" id="statusLabel">Checking active tab…</span>
-      <span class="badge" id="routeBadge">—</span>
-    </div>
-    <div class="meta-grid">
-      <div>
-        <span class="meta-k">Chat</span>
-        <span class="meta-v" id="channelName">—</span>
-      </div>
-      <div>
-        <span class="meta-k">Detected you</span>
-        <span class="meta-v" id="detectedUser">—</span>
-      </div>
-      <div>
-        <span class="meta-k">Visible msgs</span>
-        <span class="meta-v" id="visibleCount">—</span>
-      </div>
-    </div>
-  </section>
+  <nav class="mode-tabs" role="tablist">
+    <button id="tabApi" class="mode-tab active" role="tab" aria-selected="true">Background API</button>
+    <button id="tabUi" class="mode-tab" role="tab" aria-selected="false">UI (No Token)</button>
+  </nav>
 
-  <section class="card">
-    <div class="field">
-      <label for="myDisplayName">Your display name / username <span class="opt">(optional for 1-on-1 DM)</span></label>
-      <input id="myDisplayName" type="text" placeholder="Auto-detected from bottom-left panel" autocomplete="off" />
-    </div>
+  <!-- ==================== BACKGROUND API MODE ==================== -->
+  <main id="paneApi">
+    <section class="card status-card">
+      <div class="status-row">
+        <span class="dot" id="apiDot"></span>
+        <span class="status-label" id="apiStatusLabel">Not connected</span>
+        <span class="badge" id="apiBadge">No Tab Needed</span>
+      </div>
+      <div class="progress-wrap hidden" id="apiProgressWrap">
+        <div class="progress-bar" id="apiProgressBar"></div>
+      </div>
+      <div class="meta-row hidden" id="apiEtaRow">
+        <span id="apiProgressText">0 / 0</span>
+        <span id="apiEtaText">ETA —</span>
+      </div>
+    </section>
 
-    <div class="field">
-      <label for="keyword">Only delete messages containing <span class="opt">(optional)</span></label>
-      <input id="keyword" type="text" placeholder="Leave blank for all your messages" autocomplete="off" />
-    </div>
-
-    <div class="row-2">
+    <section class="card">
       <div class="field">
-        <label for="delayMs">Delay (ms)</label>
-        <input id="delayMs" type="number" min="300" max="15000" step="50" value="800" />
+        <label for="apiToken">Discord token <span class="opt">(memory only · never saved)</span></label>
+        <input id="apiToken" type="password" placeholder="Paste your token to run with tab closed" autocomplete="off" />
+      </div>
+      <div class="actions">
+        <button id="apiConnectBtn" class="btn btn-primary btn-sm flex-1">Connect &amp; Load DMs</button>
+        <button id="apiClearTokenBtn" class="btn btn-ghost btn-sm">Clear</button>
+      </div>
+      <p class="hint hidden" id="apiUserLine"></p>
+    </section>
+
+    <section class="card">
+      <div class="field">
+        <label for="apiChannelSelect">Select DM</label>
+        <select id="apiChannelSelect">
+          <option value="">Connect first to load DMs…</option>
+        </select>
       </div>
       <div class="field">
-        <label for="maxDeletes">Max delete <span class="opt">(0 = all)</span></label>
-        <input id="maxDeletes" type="number" min="0" max="100000" step="1" value="0" />
+        <label for="apiChannelId">Or paste Channel ID <span class="opt">(overrides picker)</span></label>
+        <input id="apiChannelId" type="text" placeholder="e.g. 1234567890123456789" autocomplete="off" />
       </div>
-    </div>
 
-    <label class="toggle">
-      <input id="dryRun" type="checkbox" checked />
-      <span><strong>Dry run</strong> — highlight &amp; count without deleting</span>
-    </label>
+      <div class="field">
+        <label for="apiKeyword">Keyword filter <span class="opt">(optional)</span></label>
+        <input id="apiKeyword" type="text" placeholder="Leave blank for all your messages" autocomplete="off" />
+      </div>
 
-    <label class="toggle">
-      <input id="shiftDelete" type="checkbox" checked />
-      <span><strong>Shift-delete</strong> — skip confirmation popup (faster)</span>
-    </label>
+      <div class="row-2">
+        <div class="field">
+          <label for="apiAfter">After date</label>
+          <input id="apiAfter" type="date" />
+        </div>
+        <div class="field">
+          <label for="apiBefore">Before date</label>
+          <input id="apiBefore" type="date" />
+        </div>
+      </div>
 
-    <label class="toggle">
-      <input id="allowNonDm" type="checkbox" />
-      <span>Allow group DMs / server channels (requires name match)</span>
-    </label>
-  </section>
+      <div class="row-2">
+        <div class="field">
+          <label for="apiDelayMs">Delay (ms)</label>
+          <input id="apiDelayMs" type="number" min="350" max="15000" step="50" value="650" />
+        </div>
+        <div class="field">
+          <label for="apiMaxDeletes">Max delete <span class="opt">(0 = all)</span></label>
+          <input id="apiMaxDeletes" type="number" min="0" max="100000" step="1" value="0" />
+        </div>
+      </div>
 
-  <section class="card confirm-bar hidden" id="confirmBar">
-    <p id="confirmText">Delete your messages in this chat? This cannot be undone.</p>
-    <div class="actions">
-      <button id="confirmYes" class="btn btn-danger">Confirm Delete</button>
-      <button id="confirmNo" class="btn btn-ghost">Cancel</button>
-    </div>
-  </section>
+      <label class="toggle">
+        <input id="apiDryRun" type="checkbox" checked />
+        <span><strong>Dry run</strong> — count matching messages only</span>
+      </label>
 
-  <section class="actions main-actions">
-    <button id="startBtn" class="btn btn-primary">Start Dry Run</button>
-    <button id="pauseBtn" class="btn btn-ghost" disabled>Pause</button>
-    <button id="stopBtn" class="btn btn-danger-outline" disabled>Stop</button>
-  </section>
+      <label class="toggle">
+        <input id="apiBackupFirst" type="checkbox" />
+        <span><strong>Backup to webhook before deleting</strong> (aborts if backup fails)</span>
+      </label>
+    </section>
 
-  <section class="stats-grid">
-    <div class="stat">
-      <span class="stat-v" id="statDeleted">0</span>
-      <span class="stat-k" id="statDeletedLabel">Would Delete</span>
-    </div>
-    <div class="stat">
-      <span class="stat-v" id="statSkipped">0</span>
-      <span class="stat-k">Skipped</span>
-    </div>
-    <div class="stat">
-      <span class="stat-v" id="statFailed">0</span>
-      <span class="stat-k">Failed</span>
-    </div>
-    <div class="stat">
-      <span class="stat-v" id="statScanned">0</span>
-      <span class="stat-k">Scanned</span>
-    </div>
-  </section>
+    <section class="card confirm-bar hidden" id="apiConfirmBar">
+      <p id="apiConfirmText">Permanently delete your messages in this DM?</p>
+      <div class="actions">
+        <button id="apiConfirmYes" class="btn btn-danger">Confirm Delete</button>
+        <button id="apiConfirmNo" class="btn btn-ghost">Cancel</button>
+      </div>
+    </section>
 
-  <section class="card">
-    <div class="field">
-      <label for="webhookUrl">Backup webhook URL <span class="opt">(optional, Discord only, not saved)</span></label>
-      <input id="webhookUrl" type="password" placeholder="https://discord.com/api/webhooks/..." autocomplete="off" />
-    </div>
-    <div class="actions">
-      <button id="exportWebhookBtn" class="btn btn-ghost btn-sm flex-1">Send to Webhook</button>
-      <button id="exportTxtBtn" class="btn btn-ghost btn-sm flex-1">Save .txt</button>
-    </div>
-  </section>
+    <section class="actions main-actions">
+      <button id="apiStartBtn" class="btn btn-primary">Start Dry Run</button>
+      <button id="apiPauseBtn" class="btn btn-ghost" disabled>Pause</button>
+      <button id="apiStopBtn" class="btn btn-danger-outline" disabled>Stop</button>
+    </section>
 
-  <section class="card log-card">
-    <div class="log-header">
-      <span>Activity log</span>
-      <button id="clearLogBtn" class="btn-link">Clear</button>
-    </div>
-    <div class="log-box" id="logBox">
-      <div class="log-empty">Open a DM on discord.com and click Check Page.</div>
-    </div>
-  </section>
+    <section class="stats-grid">
+      <div class="stat">
+        <span class="stat-v" id="apiStatDeleted">0</span>
+        <span class="stat-k" id="apiStatDeletedLabel">Would Delete</span>
+      </div>
+      <div class="stat">
+        <span class="stat-v" id="apiStatSkipped">0</span>
+        <span class="stat-k">Skipped</span>
+      </div>
+      <div class="stat">
+        <span class="stat-v" id="apiStatFailed">0</span>
+        <span class="stat-k">Failed</span>
+      </div>
+      <div class="stat">
+        <span class="stat-v" id="apiStatScanned">0</span>
+        <span class="stat-k">Scanned</span>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="field">
+        <label for="apiWebhookUrl">Backup webhook URL <span class="opt">(Discord only · never saved)</span></label>
+        <input id="apiWebhookUrl" type="password" placeholder="https://discord.com/api/webhooks/..." autocomplete="off" />
+      </div>
+      <div class="row-2" style="align-items:center">
+        <select id="apiBackupFormat">
+          <option value="txt">.txt transcript</option>
+          <option value="json">.json full export</option>
+        </select>
+        <div class="actions">
+          <button id="apiExportWebhookBtn" class="btn btn-ghost btn-sm flex-1">Webhook</button>
+          <button id="apiExportFileBtn" class="btn btn-ghost btn-sm flex-1">Save</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="card log-card">
+      <div class="log-header">
+        <span>Activity log</span>
+        <button id="apiClearLogBtn" class="btn-link">Clear</button>
+      </div>
+      <div class="log-box" id="apiLogBox">
+        <div class="log-empty">Paste your token and click Connect &amp; Load DMs. Once started, you can close the Discord tab and even this panel.</div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== UI (NO TOKEN) MODE ==================== -->
+  <main id="paneUi" class="hidden">
+    <section class="card status-card">
+      <div class="status-row">
+        <span class="dot" id="statusDot"></span>
+        <span class="status-label" id="statusLabel">Checking active tab…</span>
+        <span class="badge" id="routeBadge">—</span>
+        <button id="checkBtn" class="btn btn-ghost btn-sm" title="Refresh active Discord tab">Check</button>
+      </div>
+      <div class="meta-grid">
+        <div>
+          <span class="meta-k">Chat</span>
+          <span class="meta-v" id="channelName">—</span>
+        </div>
+        <div>
+          <span class="meta-k">Detected you</span>
+          <span class="meta-v" id="detectedUser">—</span>
+        </div>
+        <div>
+          <span class="meta-k">Visible msgs</span>
+          <span class="meta-v" id="visibleCount">—</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="field">
+        <label for="myDisplayName">Your display name / username <span class="opt">(optional for 1-on-1 DM)</span></label>
+        <input id="myDisplayName" type="text" placeholder="Auto-detected from bottom-left panel" autocomplete="off" />
+      </div>
+
+      <div class="field">
+        <label for="keyword">Only delete messages containing <span class="opt">(optional)</span></label>
+        <input id="keyword" type="text" placeholder="Leave blank for all your messages" autocomplete="off" />
+      </div>
+
+      <div class="row-2">
+        <div class="field">
+          <label for="delayMs">Delay (ms)</label>
+          <input id="delayMs" type="number" min="300" max="15000" step="50" value="800" />
+        </div>
+        <div class="field">
+          <label for="maxDeletes">Max delete <span class="opt">(0 = all)</span></label>
+          <input id="maxDeletes" type="number" min="0" max="100000" step="1" value="0" />
+        </div>
+      </div>
+
+      <label class="toggle">
+        <input id="dryRun" type="checkbox" checked />
+        <span><strong>Dry run</strong> — highlight &amp; count without deleting</span>
+      </label>
+
+      <label class="toggle">
+        <input id="shiftDelete" type="checkbox" checked />
+        <span><strong>Shift-delete</strong> — skip confirmation popup (faster)</span>
+      </label>
+
+      <label class="toggle">
+        <input id="allowNonDm" type="checkbox" />
+        <span>Allow group DMs / server channels (requires name match)</span>
+      </label>
+    </section>
+
+    <section class="card confirm-bar hidden" id="confirmBar">
+      <p id="confirmText">Delete your messages in this chat? This cannot be undone.</p>
+      <div class="actions">
+        <button id="confirmYes" class="btn btn-danger">Confirm Delete</button>
+        <button id="confirmNo" class="btn btn-ghost">Cancel</button>
+      </div>
+    </section>
+
+    <section class="actions main-actions">
+      <button id="startBtn" class="btn btn-primary">Start Dry Run</button>
+      <button id="pauseBtn" class="btn btn-ghost" disabled>Pause</button>
+      <button id="stopBtn" class="btn btn-danger-outline" disabled>Stop</button>
+    </section>
+
+    <section class="stats-grid">
+      <div class="stat">
+        <span class="stat-v" id="statDeleted">0</span>
+        <span class="stat-k" id="statDeletedLabel">Would Delete</span>
+      </div>
+      <div class="stat">
+        <span class="stat-v" id="statSkipped">0</span>
+        <span class="stat-k">Skipped</span>
+      </div>
+      <div class="stat">
+        <span class="stat-v" id="statFailed">0</span>
+        <span class="stat-k">Failed</span>
+      </div>
+      <div class="stat">
+        <span class="stat-v" id="statScanned">0</span>
+        <span class="stat-k">Scanned</span>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="field">
+        <label for="webhookUrl">Backup webhook URL <span class="opt">(Discord only · never saved)</span></label>
+        <input id="webhookUrl" type="password" placeholder="https://discord.com/api/webhooks/..." autocomplete="off" />
+      </div>
+      <div class="actions">
+        <button id="exportWebhookBtn" class="btn btn-ghost btn-sm flex-1">Send to Webhook</button>
+        <button id="exportTxtBtn" class="btn btn-ghost btn-sm flex-1">Save .txt</button>
+      </div>
+    </section>
+
+    <section class="card log-card">
+      <div class="log-header">
+        <span>Activity log</span>
+        <button id="clearLogBtn" class="btn-link">Clear</button>
+      </div>
+      <div class="log-box" id="logBox">
+        <div class="log-empty">Open a DM on discord.com and click Check.</div>
+      </div>
+    </section>
+  </main>
 
   <footer class="footer">
-    Keep Discord in its own visible window for max speed. Automated deletion technically violates Discord ToS — raise Delay if Discord rate-limits you.
+    Never share your token. Automated deletion technically violates Discord ToS. Tokens &amp; webhook URLs stay in RAM only.
   </footer>
 
   <script src="sidepanel.js"></script>

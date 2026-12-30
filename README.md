@@ -1,9 +1,9 @@
 # Discord DM Deletor
 
-A self-contained Manifest V3 Chrome extension that deletes **your own messages** in the currently open Discord DM tab through the normal browser UI.
+A self-contained Manifest V3 Chrome extension that deletes **your own messages** in the currently open Discord DM tab through the normal browser UI — with **Shift-delete**, fast skip handling, and optional **conversation backup** (Discord webhook or local `.txt`).
 
-- **100% local:** No external servers, no analytics, no data leaves your browser.
-- **No token required:** Never reads, stores, or asks for your Discord token — it clicks Discord's own message actions menu and confirmation dialog.
+- **No user token required:** Never reads, stores, or asks for your Discord token — it clicks Discord's own message actions menu.
+- **No hidden network calls:** Only makes a request if you explicitly paste a `https://discord.com/api/webhooks/...` URL and click **Send to Webhook** (webhook URLs are never saved to storage).
 - **Safe defaults:** Starts in **Dry Run** mode so you can verify what it matches before deleting anything.
 
 ## Install in Chrome
@@ -16,14 +16,15 @@ A self-contained Manifest V3 Chrome extension that deletes **your own messages**
 ## How to Use
 
 1. Open [Discord Web](https://discord.com/channels/@me) and navigate to the DM you want to clean.
-2. Click the **DM Deleter** extension icon in the Chrome toolbar to open the side panel.
+2. Click the **DM Deletor** extension icon in the Chrome toolbar to open the side panel.
 3. Click **Check Page** to confirm the chat name, visible messages, and your detected display name.
-4. *(Recommended)* Run with **Dry run** checked first — matched messages are outlined in yellow and logged without being deleted.
-5. Uncheck **Dry run**, click **Delete Messages**, and confirm.
-6. Keep the Discord tab visible while it runs (Chrome throttles background tabs). You can **Pause/Resume** or **Stop** at any time.
+4. *(Optional)* Back up the conversation first via **Send to Webhook** (uploads a `.txt` transcript attachment to your Discord webhook, splitting cleanly under 7 MB if huge) or **Save .txt** (local download).
+5. *(Recommended)* Run with **Dry run** checked first — matched messages are outlined in yellow and logged without being deleted.
+6. Uncheck **Dry run**, leave **Shift-delete** checked to skip confirmation dialogs, click **Delete Messages**, and confirm.
+7. Keep Discord in its own visible Chrome window for max speed. You can **Pause/Resume** or **Stop** at any time.
 
 ## Notes
 
 - **Group DMs / servers:** Keep **Allow group DMs / server channels** off for 1-on-1 DMs. If enabled, fill in **Your display name / username** so it strictly skips everyone else's messages.
-- **Rate limits & ToS:** Automated deletion on a user account technically violates Discord's Terms of Service. Keep the delay at **1500ms or higher** (default is `1500ms` + random jitter).
+- **Rate limits & ToS:** Default delay is `800ms` (min `300ms`). Lower delays delete faster, though Discord may rate-limit (`429`) and the extension automatically backs off on failures. Automated deletion on a user account technically violates Discord's Terms of Service.
 - **Layout changes:** If Discord updates its UI selectors and menus fail to open, the extension automatically stops after 5 consecutive failures.

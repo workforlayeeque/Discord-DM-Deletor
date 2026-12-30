@@ -13,6 +13,7 @@ const els = {
   delayMs: $("delayMs"),
   maxDeletes: $("maxDeletes"),
   dryRun: $("dryRun"),
+  shiftDelete: $("shiftDelete"),
   allowNonDm: $("allowNonDm"),
   confirmBar: $("confirmBar"),
   confirmText: $("confirmText"),
@@ -26,6 +27,9 @@ const els = {
   statSkipped: $("statSkipped"),
   statFailed: $("statFailed"),
   statScanned: $("statScanned"),
+  webhookUrl: $("webhookUrl"),
+  exportWebhookBtn: $("exportWebhookBtn"),
+  exportTxtBtn: $("exportTxtBtn"),
   logBox: $("logBox"),
   clearLogBtn: $("clearLogBtn"),
 };
@@ -33,14 +37,15 @@ const els = {
 let activeTabId = null;
 let pendingOptions = null;
 let currentDryRun = true;
+let currentMode = "delete";
 let isRunning = false;
 
 const PREF_KEY = "dmDeleterPrefs";
 
 function clampDelay(raw) {
   const n = Number(raw);
-  if (!Number.isFinite(n) || n <= 0) return 1500;
-  return Math.floor(Math.max(600, Math.min(15000, n)));
+  if (!Number.isFinite(n) || n <= 0) return 800;
+  return Math.floor(Math.max(300, Math.min(15000, n)));
 }
 
 function clampMaxDeletes(raw) {
@@ -89,11 +94,15 @@ function setConfirmVisible(visible) {
 
 function setInputsDisabled(disabled) {
   els.dryRun.disabled = disabled;
+  els.shiftDelete.disabled = disabled;
   els.allowNonDm.disabled = disabled;
   els.myDisplayName.disabled = disabled;
   els.keyword.disabled = disabled;
   els.delayMs.disabled = disabled;
   els.maxDeletes.disabled = disabled;
+  els.webhookUrl.disabled = disabled;
+  els.exportWebhookBtn.disabled = disabled;
+  els.exportTxtBtn.disabled = disabled;
 }
 
 function updateStartButtonAppearance() {
@@ -104,9 +113,10 @@ function updateStartButtonAppearance() {
   els.startBtn.classList.toggle("btn-danger", !dry);
 }
 
-function setRunningUi(running, paused, dryRun = currentDryRun) {
+function setRunningUi(running, paused, dryRun = currentDryRun, mode = currentMode) {
   isRunning = running;
   currentDryRun = Boolean(dryRun);
+  currentMode = mode || (currentDryRun ? "dryRun" : "delete");
   els.startBtn.disabled = running;
   els.pauseBtn.disabled = !running;
   els.stopBtn.disabled = !running;
@@ -115,7 +125,8 @@ function setRunningUi(running, paused, dryRun = currentDryRun) {
     els.confirmBar.classList.add("hidden");
     pendingOptions = null;
     setInputsDisabled(true);
-    els.statDeletedLabel.textContent = currentDryRun ? "Would Delete" : "Deleted";
+    els.statDeletedLabel.textContent =
+      currentMode === "export" ? "Backed Up" : currentDryRun ? "Would Delete" : "Deleted";
   } else {
     setInputsDisabled(!els.confirmBar.classList.contains("hidden"));
     updateStartButtonAppearance();
@@ -151,6 +162,7 @@ function readCurrentOptions() {
     delayMs,
     maxDeletes,
     dryRun: els.dryRun.checked,
+    shiftDelete: els.shiftDelete.checked,
     allowNonDm: els.allowNonDm.checked,
   };
 }
@@ -202,6 +214,7 @@ async function savePrefs() {
     delayMs,
     maxDeletes,
     dryRun: els.dryRun.checked,
+    shiftDelete: els.shiftDelete.checked,
     allowNonDm: els.allowNonDm.checked,
   };
   await chrome.storage.local.set({ [PREF_KEY]: prefs });
@@ -215,6 +228,7 @@ async function loadPrefs() {
   if (Number.isFinite(p.delayMs)) els.delayMs.value = String(clampDelay(p.delayMs));
   if (Number.isFinite(p.maxDeletes)) els.maxDeletes.value = String(clampMaxDeletes(p.maxDeletes));
   if (typeof p.dryRun === "boolean") els.dryRun.checked = p.dryRun;
+  if (typeof p.shiftDelete === "boolean") els.shiftDelete.checked = p.shiftDelete;
   if (typeof p.allowNonDm === "boolean") els.allowNonDm.checked = p.allowNonDm;
   currentDryRun = els.dryRun.checked;
   updateStartButtonAppearance();
@@ -271,7 +285,7 @@ async function inspectActiveTab() {
     }
 
     updateStats(res.stats);
-    setRunningUi(Boolean(res.running), Boolean(res.paused), Boolean(res.dryRun));
+    setRunningUi(Boolean(res.running), Boolean(res.paused), Boolean(res.dryRun), res.mode);
 
     if (res.logs?.length) {
       els.logBox.innerHTML = "";
@@ -317,7 +331,7 @@ async function launchRun(options) {
       options,
     });
     if (started?.ok) {
-      setRunningUi(true, false, Boolean(started.dryRun));
+      setRunningUi(true, false, Boolean(started.dryRun), started.dryRun ? "dryRun" : "delete");
       setDot("run");
     } else {
       setRunningUi(false, false);
@@ -340,7 +354,7 @@ els.clearLogBtn.addEventListener("click", () => {
   resetLogPlaceholder("Log cleared.");
 });
 
-for (const input of [els.myDisplayName, els.delayMs, els.maxDeletes, els.dryRun, els.allowNonDm]) {
+for (const input of [els.myDisplayName, els.delayMs, els.maxDeletes, els.dryRun, els.shiftDelete, els.allowNonDm]) {
   input.addEventListener("change", () => {
     els.delayMs.value = String(clampDelay(els.delayMs.value));
     els.maxDeletes.value = String(clampMaxDeletes(els.maxDeletes.value));
@@ -385,7 +399,7 @@ els.pauseBtn.addEventListener("click", async () => {
   try {
     const res = await ensureInjectedAndSend(activeTabId, { type: "DM_DELETER_PAUSE" });
     if (res?.ok) {
-      setRunningUi(true, Boolean(res.paused), Boolean(res.dryRun));
+      setRunningUi(true, Boolean(res.paused), Boolean(res.dryRun), res.mode);
     }
   } catch {}
 });
@@ -397,6 +411,45 @@ els.stopBtn.addEventListener("click", async () => {
   } catch {}
 });
 
+async function startExport(mode) {
+  const res = await inspectActiveTab();
+  if (!res || !activeTabId || !res.valid) {
+    appendLog({ time: "", text: "Switch to an open Discord DM chat first.", level: "error" });
+    setDot("err");
+    return;
+  }
+  const webhookUrl = els.webhookUrl.value.trim();
+  if (mode === "webhook" && !webhookUrl) {
+    appendLog({ time: "", text: "Paste a Discord webhook URL first.", level: "error" });
+    setDot("err");
+    return;
+  }
+  updateStats({ deleted: 0, skipped: 0, failed: 0, scanned: 0 });
+  resetLogPlaceholder(mode === "webhook" ? "Collecting messages for webhook backup…" : "Collecting messages for .txt export…");
+  try {
+    const started = await ensureInjectedAndSend(activeTabId, {
+      type: "DM_DELETER_EXPORT",
+      options: { mode, webhookUrl },
+    });
+    if (started?.ok) {
+      setRunningUi(true, false, false, "export");
+      setDot("run");
+    } else {
+      setRunningUi(false, false);
+      setDot(dotModeForStatus(started?.status || "Invalid"));
+      els.statusLabel.textContent = started?.status || "Could not export";
+      appendLog({ time: "", text: started?.error || "Export failed.", level: "error" });
+    }
+  } catch (err) {
+    setRunningUi(false, false);
+    setDot("err");
+    appendLog({ time: "", text: String(err?.message || err), level: "error" });
+  }
+}
+
+els.exportWebhookBtn.addEventListener("click", () => startExport("webhook"));
+els.exportTxtBtn.addEventListener("click", () => startExport("download"));
+
 chrome.runtime.onMessage.addListener((msg, sender) => {
   // Ignore updates from other Discord tabs so multi-tab usage never scrambles UI state.
   if (sender?.tab?.id && sender.tab.id !== activeTabId) return;
@@ -405,7 +458,7 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
     appendLog(msg.entry);
   } else if (msg?.type === "DM_DELETER_STATE") {
     updateStats(msg.stats);
-    setRunningUi(Boolean(msg.running), Boolean(msg.paused), Boolean(msg.dryRun));
+    setRunningUi(Boolean(msg.running), Boolean(msg.paused), Boolean(msg.dryRun), msg.mode);
     els.statusLabel.textContent = msg.lastStatus || "Idle";
     if (msg.running) {
       setDot(msg.paused ? "warn" : "run");

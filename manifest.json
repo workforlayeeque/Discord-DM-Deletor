@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Discord DM Deleter (Local)",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Delete your own messages in the open Discord DM tab through the browser UI. No token required, 100% local.",
   "permissions": [
     "activeTab",
